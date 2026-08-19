@@ -254,7 +254,7 @@ const OPEN = {
    */
   exitStagger: 20,
   windUp: 460,
-  travel: 900,
+  travel: 700,
   flipDelay: 110,
   flip: 1020,
   // The headline waits for the swinging cover to go edge-on before it lands, so
@@ -280,13 +280,14 @@ const OPEN = {
 
   /*
    * When the last thing on the page stops moving. The headline does not wait
-   * for the cover to finish — it starts halfway through the flip and staggers
-   * per line — so adding the full flip to the full reveal overshoots the real
-   * end by 440ms, and every one of those milliseconds is scroll the page has
-   * taken away from you for nothing.
+   * for the cover to finish -- it starts when the panel goes edge-on, 66% of
+   * the way through the flip, and staggers per line -- so adding the full flip
+   * to the full reveal overshoots the real end, and every one of those
+   * milliseconds is scroll the page has taken away from you for nothing.
+   * The .66 is mirrored in the .case-line animation-delay; move one, move both.
    */
   landed() {
-    return this.flipDelay + this.flip * 0.5 + this.lineStagger + this.reveal
+    return this.flipDelay + this.flip * 0.66 + this.lineStagger + this.reveal
   },
 } as const
 
@@ -362,6 +363,26 @@ function prefersReducedMotion() {
  * to wherever the wheel had aimed it the moment it is let go.
  */
 let smoothScroll: Lenis | null = null
+
+/*
+ * Reduced motion means gentler, not absent. Rather than replacing the viewport
+ * in a single frame -- which is the MOST jarring version of a change, not the
+ * least -- the outgoing page is snapshotted, held on top and dissolved. Only
+ * the reduced-motion paths use this; the full choreography is its own answer.
+ */
+function crossFadeRoute() {
+  const leaving = document.querySelector('.case-page, .home-route')
+  if (!leaving) return
+  const shell = document.createElement('div')
+  shell.className = 'route-crossfade'
+  shell.setAttribute('aria-hidden', 'true')
+  // The clone starts at the top of the document; give it back whatever was
+  // scrolled away or the fade shows a part of the page nobody was looking at.
+  shell.style.setProperty('--crossfade-y', Math.round(window.scrollY) + 'px')
+  shell.appendChild(leaving.cloneNode(true))
+  document.body.appendChild(shell)
+  window.setTimeout(() => shell.remove(), 200)
+}
 
 function scrollToTop() {
   window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
@@ -998,6 +1019,7 @@ function App() {
   }, [route])
 
   const jumpToCase = (project: Project) => {
+    crossFadeRoute()
     scrollToTop()
     // Whatever move was mid-air owned the scrollbar and is not coming back to
     // give it up.
@@ -1155,6 +1177,8 @@ function App() {
     window.history.pushState({}, '', '/')
 
     if (route.kind !== 'case' || prefersReducedMotion()) {
+      if (prefersReducedMotion()) crossFadeRoute()
+      scrollToTop()
       setLeaving(false)
       setSwapping(false)
       setHomeEnter('idle')
@@ -1179,7 +1203,12 @@ function App() {
     lockScroll()
 
     scheduleTimer(() => {
-      window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+      // scrollToTop, not window.scrollTo: Lenis keeps its own idea of where the
+      // page is, and a raw scroll leaves that target sitting at the case page's
+      // offset. When the lock lifted, Lenis glided the freshly arrived index
+      // down to it and back -- and since the pile is the index's footer, what
+      // you saw was the folders flashing past before it settled at the top.
+      scrollToTop()
       document.documentElement.style.removeProperty('--leave-y')
       flushSync(() => {
         setLeaving(false)

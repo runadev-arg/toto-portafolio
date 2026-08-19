@@ -22,7 +22,7 @@
      unmounted with jackets still moving. Today: 20 * 7 + 300 = 440 <= 460. */
   --exit: 300ms;
   --wind-up: 460ms;
-  --travel: 900ms;
+  --travel: 700ms;
   /* Not a head start any more: the beat between the folder coming to rest and
      the cover breaking free. The travelling copy is shut the whole trip. */
   --flip-delay: 110ms;
@@ -31,7 +31,11 @@
   /* Mirrored as OPEN.lineStagger in App.tsx -- the end-of-sequence timer is
      computed from it, so the two have to move together. */
   --line-stagger: 70ms;
-  --peel: 420ms;
+  /* Transform on the most-repeated gesture of the site, so it tracks the
+     pointer; the shadow keeps a longer clock so it lags the card instead of
+     moving locked to it. */
+  --peel: 220ms;
+  --peel-shadow: 380ms;
   --shut: 560ms;
   --shove: 620ms;
   --beat: 120ms;
@@ -48,8 +52,17 @@
      never passes its landing spot, so nothing springs back at the end. The
      physicality comes from the contact (see the shadow below), not from a bounce. */
   --ease-throw: cubic-bezier(.16, 1, .3, 1);
+  /* The throw's own curve, split from --ease-throw so it can change without
+     dragging fileRise along. Friction is roughly quadratic decay into a dead
+     stop; --ease-throw was 97.2% done at half the clock and spent the rest
+     creeping. */
+  --ease-travel: cubic-bezier(.25, .46, .45, .94);
   /* Weight on both ends: the cover has to be lifted before it falls open. */
-  --ease-cover: cubic-bezier(.62, 0, .28, 1);
+  /* A cover is lifted against gravity through the first 90 degrees and then
+     falls the last 90. The old curve did 60.8% of the rotation in the first
+     half of the clock -- the hard part fast, the easy part slow. This does
+     29.3%, which is the way round paper actually works. */
+  --ease-cover: cubic-bezier(.5, 0, .82, .86);
 }
 
 * {
@@ -265,7 +278,7 @@ em {
   background: var(--folder);
   border-radius: 3px 3px 0 0;
   box-shadow: 0 -2px 10px rgb(0 0 0 / 18%);
-  transition: box-shadow var(--peel) var(--ease-out-cubic);
+  transition: box-shadow var(--peel-shadow) var(--ease-out-cubic);
 }
 
 .folder-paper {
@@ -293,7 +306,7 @@ em {
   );
   border-radius: 3px 3px 0 0;
   box-shadow: 0 0 170px 24px rgb(0 0 0 / 52%);
-  transition: opacity var(--peel) var(--ease-out-cubic);
+  transition: opacity var(--peel-shadow) var(--ease-out-cubic);
 }
 
 .folder-cover {
@@ -314,7 +327,7 @@ em {
   background: var(--folder);
   border-radius: 3px 3px 0 0;
   backface-visibility: hidden;
-  transition: box-shadow var(--peel) var(--ease-out-cubic);
+  transition: box-shadow var(--peel-shadow) var(--ease-out-cubic);
 }
 
 /* The fold that makes it read as a panel and not a rectangle of paint. */
@@ -400,7 +413,7 @@ em {
   text-overflow: ellipsis;
   white-space: nowrap;
   transform-origin: center bottom;
-  transition: box-shadow var(--peel) var(--ease-out-cubic);
+  transition: box-shadow var(--peel-shadow) var(--ease-out-cubic);
 }
 
 .folder-index {
@@ -454,6 +467,18 @@ em {
   color: var(--dark-ink);
   transform: translate3d(0, 0, 0);
   transition: transform var(--peel) var(--ease-out-cubic);
+}
+
+/* Lifting breaks contact. The tight term that hugs the seam has to WEAKEN and
+   the broad one has to APPEAR -- one shadow growing uniformly darker is what a
+   drop-shadow does, not what height does. Both offsets stay negative: a
+   downward one puts a second light source on the folder, and that is what made
+   the jacket read as a different colour from its own tab. */
+.folder-group .folder-back,
+.folder-group .folder-tab {
+  box-shadow:
+    0 -1px 2px rgb(0 0 0 / 30%),
+    0 -3px 12px rgb(0 0 0 / 12%);
 }
 
 .folder-group .folder-shell {
@@ -511,7 +536,9 @@ em {
      above its own folder, which is the one thing it must never look like. */
   .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:hover) .folder-tab,
   .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:focus-visible) .folder-tab {
-    box-shadow: 0 -10px 26px rgb(0 0 0 / 30%);
+    box-shadow:
+      0 -1px 3px rgb(0 0 0 / 11%),
+      0 -16px 38px rgb(0 0 0 / 26%);
   }
 
   /* The lifted edge has to throw a shadow, or the gap reads as misalignment --
@@ -525,7 +552,9 @@ em {
 
   .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:hover) .folder-back,
   .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:focus-visible) .folder-back {
-    box-shadow: 0 -10px 26px rgb(0 0 0 / 30%);
+    box-shadow:
+      0 -1px 3px rgb(0 0 0 / 11%),
+      0 -16px 38px rgb(0 0 0 / 26%);
   }
 
   .folder-group:has(.folder-link:hover) .folder-index span {
@@ -601,7 +630,7 @@ em {
 
 .travelling-folder[data-phase='opening'] {
   transition:
-    transform var(--travel) var(--ease-throw),
+    transform var(--travel) var(--ease-travel),
     width var(--travel) var(--ease-skid),
     height var(--travel) var(--ease-skid);
 }
@@ -681,12 +710,12 @@ em {
    clears the gap between the folder's left edge and the right of the screen, so
    it is genuinely gone before anything else starts. Same curve as the
    file-to-file slide -- it is the same gesture, pointed the other way. */
+/* The delay lives only here, on the active rule. That is the whole trick: going
+   out still waits out the shut before it travels, but coming back starts on the
+   frame you let go, from wherever it actually was. */
 .case-page[data-leaving='true'] .case-folder {
-  animation: fileShoveOut var(--shove) var(--ease-in-out-cubic) var(--shut) both;
-}
-
-@keyframes fileShoveOut {
-  to { transform: translate3d(calc(100% + 50vw), 0, 0); }
+  transform: translate3d(calc(100% + 50vw), 0, 0);
+  transition-delay: var(--shut);
 }
 
 /* Move two. The drawer comes in flat from the left and settles in the middle --
@@ -810,6 +839,11 @@ em {
   width: auto;
   margin-top: 49px;
   margin-left: var(--flap);
+  /* The resting pose both exits transition away from. A keyframe would drop the
+     folder back here the instant its driving attribute goes, which is what made
+     a grabbed exit teleport to centre instead of reversing. */
+  transform: translate3d(0, 0, 0);
+  transition: transform var(--shove) var(--ease-in-out-cubic);
 }
 
 /* Typed straight into the address bar there is no arrival to play: the file is
@@ -920,7 +954,11 @@ em {
    the headline. OPEN.reveal keeps the phase alive long enough to finish. */
 .case-page[data-open='landed'] .case-line {
   animation: caseLine var(--reveal) var(--ease-out-cubic) both;
-  animation-delay: calc(var(--flip-delay) + var(--flip) * .5 + var(--i) * var(--line-stagger));
+  /* .66, not .5: on the un-inverted cover curve the panel goes edge-on at 65.6%
+     of the flip instead of 46.2%. Reveal any earlier and the headline lands
+     while the cover is still sweeping across the words. Mirrored in
+     OPEN.landed(). */
+  animation-delay: calc(var(--flip-delay) + var(--flip) * .66 + var(--i) * var(--line-stagger));
 }
 
 /* ---------------------------------------------------------------------------
@@ -942,11 +980,8 @@ em {
    between the folder's right edge and the left of the screen. Yields to the
    index exit, which shoves the same folder the other way. */
 .case-page[data-swap='out']:not([data-leaving='true']) .case-folder {
-  animation: fileSlideOut var(--shove) var(--ease-in-out-cubic) var(--shut) both;
-}
-
-@keyframes fileSlideOut {
-  to { transform: translate3d(calc(-100% - 50vw), 0, 0); }
+  transform: translate3d(calc(-100% - 50vw), 0, 0);
+  transition-delay: var(--shut);
 }
 
 /* The desk clears while the cover falls, so what leaves is a closed folder with
@@ -1445,14 +1480,59 @@ em {
     scroll-behavior: auto;
   }
 
+  /* Not a blanket kill. Movement is the vestibular part, so the movement
+     tokens collapse; colour, shadow and opacity keep a real clock, because a
+     folder that stops answering when you point at it is not reduced motion,
+     it is a broken page. */
+  :root {
+    --exit: 1ms;
+    --wind-up: 1ms;
+    --travel: 1ms;
+    --flip: 1ms;
+    --shut: 1ms;
+    --shove: 1ms;
+    --rise: 1ms;
+    --arrive: 1ms;
+    --flip-delay: 0ms;
+    --beat: 0ms;
+    --line-stagger: 0ms;
+    --peel: 200ms;
+    --peel-shadow: 260ms;
+    --reveal: 200ms;
+  }
+
   *,
   *::before,
   *::after {
     animation-duration: 1ms !important;
     animation-delay: 0ms !important;
     scroll-behavior: auto !important;
-    transition-duration: 1ms !important;
-    transition-delay: 0ms !important;
+  }
+
+  /* The lift and the peel are travel; the shadow under them is not. */
+  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:hover),
+  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:focus-visible) {
+    transform: none;
+  }
+
+  /* Held over the page it is replacing and dissolved, instead of the viewport
+     cutting in one frame. A hard cut is the MOST jarring version of a change,
+     not the least. */
+  .route-crossfade {
+    position: fixed;
+    z-index: 900;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    animation: routeCrossfade 160ms linear both !important;
+  }
+
+  .route-crossfade > * {
+    margin-top: calc(var(--crossfade-y, 0px) * -1);
+  }
+
+  @keyframes routeCrossfade {
+    to { opacity: 0; }
   }
 
   .reveal {

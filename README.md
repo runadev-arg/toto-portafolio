@@ -44,15 +44,20 @@ arrancan juntos, se leen como un solo movimiento sin forma.
 |---|---|---|
 | Se vacía la pila | 300 ms, escalonadas 20 ms | `cubic-bezier(.25, 1, .5, 1)` |
 | Amague de la elegida (`translateY(+15px)`) | 460 ms | `cubic-bezier(.4, 0, .75, .5)` |
-| Tiro (posición) | 900 ms | `cubic-bezier(.16, 1, .3, 1)` |
-| Tamaño de la carpeta | 900 ms | `cubic-bezier(.22, 1, .36, 1)` |
-| Apertura de la tapa `0 → -180deg` | 1020 ms, tras 110 ms de espera | `cubic-bezier(.62, 0, .28, 1)` |
+| Tiro (posición) | 700 ms | `cubic-bezier(.25, .46, .45, .94)` |
+| Tamaño de la carpeta | 700 ms | `cubic-bezier(.22, 1, .36, 1)` |
+| Apertura de la tapa `0 → -180deg` | 1020 ms, tras 110 ms de espera | `cubic-bezier(.5, 0, .82, .86)` |
 | Titular, por línea | 620 ms, escalonado 70 ms | `cubic-bezier(.33, 1, .68, 1)` |
 
-El titular no espera a que la tapa termine: arranca a mitad del giro, cuando la tapa pasa
-de canto. Por eso el fin de la secuencia se calcula (`OPEN.landed()`) en vez de sumar el
-giro completo — sumarlo dejaba 440 ms de scroll bloqueado después de que ya no se movía
-nada.
+El titular no espera a que la tapa termine: arranca cuando la tapa pasa de canto, al 66 %
+del giro. Ese `.66` está duplicado en el `animation-delay` de `.case-line` y en
+`OPEN.landed()` — **se mueven juntos o el titular aparece mientras la tapa todavía le está
+pasando por encima**. Por eso el fin de la secuencia se calcula en vez de sumar el giro
+completo: sumarlo dejaba 440 ms de scroll bloqueado después de que ya no se movía nada.
+
+La curva de la tapa se levanta contra la gravedad los primeros 90° y recién ahí cae. Hace
+el 29 % de la rotación en la primera mitad del reloj; la versión anterior hacía el 61 % —
+la parte difícil rápido y la fácil lenta, que es al revés de cómo funciona el papel.
 
 **La pila tiene que terminar de irse antes de que se borre el escritorio.** La última
 carpeta sale en `exitStagger × (carpetas − 1) + --exit`, y la ruta se desmonta en
@@ -80,6 +85,17 @@ es lo que evita que se lean como un crossfade.
 La página del caso se fija al viewport durante la salida: mide unas tres pantallas de
 alto, y una caja de ese tamaño moviéndose bajo tuyo se arrastra el área scrolleable con
 ella.
+
+**Las dos salidas son transiciones, no `@keyframes`.** El retardo vive sólo en la regla
+activa: la carpeta que se va sigue esperando el cierre antes de viajar, pero si la agarrás
+a mitad de camino vuelve desde donde está en vez de teletransportarse al centro. Con un
+keyframe, sacar el atributo que lo maneja borra la animación y el elemento salta.
+
+**Al volver hay que resetear a Lenis, no sólo al `window`.** Lenis mantiene su propia idea
+de dónde está la página; un `scrollTo` crudo deja ese destino en el offset de la página del
+caso, y al soltar el lock desliza el índice recién llegado hasta ahí y vuelta. Como la pila
+es el footer del índice, lo que se ve son las carpetas pasando de largo. `scrollToTop()`
+resetea los dos.
 
 ## Notas de implementación
 
@@ -111,8 +127,13 @@ ella.
   pisando. Cada carácter se congela en su propio ancho mientras cambia, y cada palabra va
   en un span que no puede romper: un carácter con ancho fijo es una caja inline atómica, y
   el navegador puede cortar la línea a los costados de una de esas.
-- `prefers-reduced-motion` saltea la coreografía completa y navega directo; la carpeta
-  igual se ve abierta.
+- **`prefers-reduced-motion` es más suave, no ausente.** No hay un `transition-duration:
+  1ms !important` general: lo que colapsa son los tokens de movimiento, que es la parte
+  vestibular. Color, sombra y opacidad conservan un reloj real — una carpeta que deja de
+  responder cuando la apuntás no es movimiento reducido, es una página rota. Y el cambio de
+  ruta hace un cross-fade de 160 ms sobre una copia de la página que se va, en vez de
+  cortar el viewport en un frame: un corte seco es la versión **más** brusca de un cambio,
+  no la más suave.
 
 Las duraciones viven en `OPEN` (`src/App.tsx`) y en `:root` (`src/styles.css`); **hay que
 cambiar las dos juntas** o los timers de JS se desincronizan del CSS y las fases cortan
