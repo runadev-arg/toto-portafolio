@@ -117,3 +117,16 @@ ella.
 Las duraciones viven en `OPEN` (`src/App.tsx`) y en `:root` (`src/styles.css`); **hay que
 cambiar las dos juntas** o los timers de JS se desincronizan del CSS y las fases cortan
 animaciones a medio reproducir. El ancho de la solapa es `--flap`.
+
+## Deploy
+
+En producción: **https://totokatz.runadev.com**
+
+Se buildea y se sirve solo. `git push origin main` dispara el auto-deploy de la app
+`portfolio-web` en Dokploy (proyecto `Toto`, entorno `production`), que construye el
+`Dockerfile` de la raíz: `node:22-alpine` corre `npm ci && npm run build`, y
+`nginx:1.27-alpine` sirve `dist/` con la config de `nginx.conf` — fallback SPA, gzip,
+`/assets/*` inmutable y el `index.html` siempre `no-cache`.
+
+El certificado lo emite Let's Encrypt vía Traefik; el nombre es de un solo nivel bajo
+`runadev.com` porque el cert universal de Cloudflare sólo cubre `*.runadev.com`.
