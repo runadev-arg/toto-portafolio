@@ -1,0 +1,10 @@
+node_modules
+dist
+.git
+.claude
+plans
+*.tsbuildinfo
+vite.config.js
+vite.config.d.ts
+preview.png
+README.md
