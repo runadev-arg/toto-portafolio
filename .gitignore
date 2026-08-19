@@ -1,0 +1,9 @@
+node_modules
+dist
+.DS_Store
+*.local
+
+# tsc emits these from vite.config.ts / tsconfig — build output, not source
+*.tsbuildinfo
+vite.config.js
+vite.config.d.ts

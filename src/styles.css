@@ -1,0 +1,1480 @@
+:root {
+  color: #e9e7e1;
+  background: #171717;
+  font-family: "IBM Plex Sans", Arial, sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  --ink: #e9e7e1;
+  --muted: #aaa8a2;
+  --faint: #74736f;
+  --line: #343432;
+  --dark-ink: #171717;
+  --desk: #171717;
+  --paper: #f5f3ed;
+  --folder-step: 60px;
+  /* How much of the opened cover stays on the desk. The rest runs off the
+     left edge, which is what makes it read as a full panel and not a bar. */
+  --flap: clamp(132px, 15vw, 250px);
+
+  /* Durations are mirrored by OPEN in src/App.tsx — change both together. */
+  /* Mirrored as OPEN.exitStagger / OPEN.windUp in App.tsx. The invariant that
+     ties them: exit-stagger * (folders - 1) + exit <= wind-up, or the route is
+     unmounted with jackets still moving. Today: 20 * 7 + 300 = 440 <= 460. */
+  --exit: 300ms;
+  --wind-up: 460ms;
+  --travel: 900ms;
+  /* Not a head start any more: the beat between the folder coming to rest and
+     the cover breaking free. The travelling copy is shut the whole trip. */
+  --flip-delay: 110ms;
+  --flip: 1020ms;
+  --reveal: 620ms;
+  /* Mirrored as OPEN.lineStagger in App.tsx -- the end-of-sequence timer is
+     computed from it, so the two have to move together. */
+  --line-stagger: 70ms;
+  --peel: 420ms;
+  --shut: 560ms;
+  --shove: 620ms;
+  --beat: 120ms;
+  --rise: 620ms;
+  --arrive: 700ms;
+
+  --ease-out-cubic: cubic-bezier(.33, 1, .68, 1);
+  --ease-out-quart: cubic-bezier(.25, 1, .5, 1);
+  --ease-in-out-cubic: cubic-bezier(.65, 0, .35, 1);
+  /* Friction: leaves fast, then a long tail eating the momentum. Used for the
+     size, which must not overshoot — a folder does not grow past itself. */
+  --ease-skid: cubic-bezier(.22, 1, .36, 1);
+  /* The throw. All the speed is spent up front and friction eats the rest — it
+     never passes its landing spot, so nothing springs back at the end. The
+     physicality comes from the contact (see the shadow below), not from a bounce. */
+  --ease-throw: cubic-bezier(.16, 1, .3, 1);
+  /* Weight on both ends: the cover has to be lifted before it falls open. */
+  --ease-cover: cubic-bezier(.62, 0, .28, 1);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-width: 320px;
+  min-height: 100%;
+  background: var(--desk);
+  /* No bar, ever. On Windows the classic scrollbar is 15px of real layout: it
+     appears when a page gets long, vanishes when a transition locks scrolling,
+     and shoves the whole desk sideways each time. Nothing else on the page
+     scrolls, so this is the only bar there was -- wheel, keys, trackpad and
+     touch are all untouched. */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  /* No CSS smoothing: the whole page is lerped by Lenis, and the two fight
+     over programmatic scrolls if both are on. */
+  scroll-behavior: auto;
+}
+
+/* Every element, not just the root. The document's bar is propagated from
+   <body> -- which computes to overflow-y: auto the moment overflow-x is
+   hidden -- so styling <html> alone left it on screen, and any box that
+   briefly overflowed mid-transition drew one of its own. A bar that shows up
+   for 400ms and takes 15px of layout with it is the whole problem. */
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+  overflow-x: hidden;
+  background: var(--desk);
+}
+
+a {
+  color: inherit;
+}
+
+p,
+h1,
+h2,
+h3 {
+  margin-top: 0;
+}
+
+::selection {
+  color: #171717;
+  background: #eeeae3;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Hover-scrambled index text. The line is drawn twice -- once for the
+   accessibility tree, once for the churn -- so the hidden copy has to opt out
+   of selection, or every copy-paste of the index comes out doubled. */
+/* The churning characters are pinned to their own width one at a time, so the
+   split into per-character spans costs the layout nothing and needs no rules of
+   its own. The hidden copy does have to opt out of selection, or every
+   copy-paste of the index comes out doubled. */
+/* A word that will not break. Pinning a character to its own width turns it
+   into an atomic inline box, and a line may break either side of one of those,
+   so mid-churn the browser was re-wrapping inside words and lifting text onto
+   the line above. With this, the only break opportunities are the spaces
+   between words -- exactly the ones the text had before it was split. */
+.decrypt-word {
+  white-space: nowrap;
+}
+
+.decrypt .sr-only {
+  user-select: none;
+}
+
+/* Home / editorial field */
+.home-route {
+  display: flex;
+  min-height: 100svh;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--desk);
+}
+
+.page-shell {
+  width: min(calc(100% - 48px), 1072px);
+  flex: 1 0 auto;
+  margin-inline: auto;
+  padding: clamp(70px, 10vh, 128px) 0 112px;
+  transition: opacity 380ms ease-out, transform 380ms var(--ease-out-cubic);
+}
+
+.intro-block {
+  width: min(100%, 640px);
+  margin-inline: auto;
+}
+
+.name {
+  margin-bottom: 28px;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 28px;
+}
+
+.intro-copy {
+  font-size: 16px;
+  letter-spacing: -.012em;
+  line-height: 28px;
+}
+
+.intro-copy p {
+  margin-bottom: 28px;
+}
+
+em {
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 400;
+}
+
+.overview-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 32px;
+  margin-top: 64px;
+}
+
+.overview-grid section {
+  min-width: 0;
+}
+
+.section-label,
+.technical-label {
+  margin-bottom: 10px;
+  color: var(--muted);
+  font-family: "IBM Plex Mono", Consolas, monospace;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: .075em;
+  line-height: 16px;
+  text-transform: uppercase;
+}
+
+.text-link {
+  display: inline-block;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 26px;
+  text-decoration-color: #555;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  transition: color 180ms ease, text-decoration-color 180ms ease;
+}
+
+.muted {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 23px;
+}
+
+.reveal {
+  opacity: 0;
+  transform: translateY(10px);
+  animation: reveal 600ms ease forwards;
+  animation-delay: var(--delay);
+}
+
+@keyframes reveal {
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   The folder object. Same anatomy in the pile, in the travelling copy and on
+   the case page, so a folder can move between them without ever being rebuilt:
+
+     tab      the index tab, riveted to the back panel — it never flips
+     back     the rear panel; what you see through the gap when the cover lifts
+     paper    the sheet inside
+     cast     the shadow the cover throws while it swings
+     cover    the front panel, hinged on its left spine
+   ------------------------------------------------------------------------- */
+.folder-shell {
+  position: relative;
+  padding: 6px 7px 0;
+  perspective: 3000px;
+}
+
+.folder-back {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  background: var(--folder);
+  border-radius: 3px 3px 0 0;
+  box-shadow: 0 -2px 10px rgb(0 0 0 / 18%);
+  transition: box-shadow var(--peel) var(--ease-out-cubic);
+}
+
+.folder-paper {
+  position: absolute;
+  z-index: 1;
+  inset: 6px 7px 0;
+  background:
+    linear-gradient(90deg, rgb(0 0 0 / 2.5%) 1px, transparent 1px) 0 0 / 48px 48px,
+    var(--paper);
+  border-radius: 2px 2px 0 0;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 14%);
+}
+
+.folder-cast {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    100deg,
+    rgb(0 0 0 / 40%),
+    rgb(0 0 0 / 14%) 34%,
+    transparent 58%
+  );
+  border-radius: 3px 3px 0 0;
+  box-shadow: 0 0 170px 24px rgb(0 0 0 / 52%);
+  transition: opacity var(--peel) var(--ease-out-cubic);
+}
+
+.folder-cover {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  transform: rotateY(0deg);
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  will-change: transform;
+  transition: transform var(--peel) var(--ease-out-cubic);
+}
+
+.folder-cover-face {
+  position: absolute;
+  inset: 0;
+  color: var(--dark-ink);
+  background: var(--folder);
+  border-radius: 3px 3px 0 0;
+  backface-visibility: hidden;
+  transition: box-shadow var(--peel) var(--ease-out-cubic);
+}
+
+/* The fold that makes it read as a panel and not a rectangle of paint. */
+.folder-cover-front::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 64px;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgb(0 0 0 / 15%), rgb(0 0 0 / 0%));
+  border-radius: 3px 0 0 0;
+  content: '';
+}
+
+.folder-cover-back {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: 30px 0 0;
+  background: color-mix(in srgb, var(--folder) 86%, #fff 14%);
+  transform: rotateY(180deg);
+  box-shadow: -18px 22px 46px rgb(0 0 0 / 34%);
+}
+
+.folder-cover-note {
+  width: var(--flap);
+  padding-inline: clamp(14px, 1.6vw, 28px);
+  text-align: right;
+}
+
+.folder-cover-note .technical-label {
+  margin-bottom: 6px;
+  color: rgb(23 23 23 / 48%);
+}
+
+.folder-cover-number {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(40px, 4.6vw, 76px);
+  letter-spacing: -.055em;
+  line-height: .88;
+}
+
+.folder-cover-back::before {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 64px;
+  pointer-events: none;
+  background: linear-gradient(270deg, rgb(0 0 0 / 15%), rgb(0 0 0 / 0%));
+  content: '';
+}
+
+.folder-tab {
+  --tab-base: clamp(16px, 3vw, 56px);
+  --tab-w: clamp(150px, 17vw, 280px);
+  --tab-lane: var(--tab-i, 0);
+  --tab-lanes: calc(var(--folder-count, 8) - 1);
+  position: absolute;
+  z-index: 4;
+  /* Buried 6px into its own body. Same colour, so it costs nothing visually,
+     and no rounding at any zoom level can ever open a seam between the tab and
+     the folder it belongs to. */
+  bottom: calc(100% - 6px);
+  /* Every jacket sits at its own lane, so the whole drawer is legible at a
+     glance. Tabs stacked at one x would just hide behind each other. */
+  left: calc(
+    var(--tab-base) +
+    var(--tab-lane) * (100% - var(--tab-base) * 2 - var(--tab-w)) / var(--tab-lanes)
+  );
+  display: flex;
+  width: var(--tab-w);
+  height: 49px;
+  align-items: center;
+  overflow: hidden;
+  padding: 3px clamp(14px, 1.6vw, 26px) 0;
+  color: var(--dark-ink);
+  background: var(--folder);
+  border-radius: 31px 31px 0 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(20px, 1.9vw, 30px);
+  letter-spacing: -.035em;
+  line-height: 1;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transform-origin: center bottom;
+  transition: box-shadow var(--peel) var(--ease-out-cubic);
+}
+
+.folder-index {
+  position: absolute;
+  top: 19px;
+  right: 28px;
+  font-family: "IBM Plex Mono", Consolas, monospace;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: .045em;
+  line-height: 18px;
+  text-transform: uppercase;
+}
+
+.folder-index span {
+  display: inline-block;
+  margin-left: 8px;
+  transition: transform 180ms ease;
+}
+
+/* The stack is the footer: one continuous physical object, with no gaps. */
+.project-footer {
+  position: relative;
+  z-index: 10;
+  width: 100%;
+  height: calc((var(--folder-count, 4) - 1) * var(--folder-step) + 150px);
+  min-height: 330px;
+  flex: 0 0 auto;
+  overflow: visible;
+  color: var(--dark-ink);
+  border: 0;
+}
+
+.folder-stack {
+  position: relative;
+  width: min(calc(100% - 48px), 1650px);
+  height: 100%;
+  margin-inline: auto;
+  isolation: isolate;
+}
+
+.folder-group {
+  position: absolute;
+  z-index: calc(var(--folder-index) + 1);
+  top: calc(var(--folder-index) * var(--folder-step));
+  right: 0;
+  bottom: 0;
+  left: 0;
+  min-height: 150px;
+  overflow: visible;
+  color: var(--dark-ink);
+  transform: translate3d(0, 0, 0);
+  transition: transform var(--peel) var(--ease-out-cubic);
+}
+
+.folder-group .folder-shell {
+  position: absolute;
+  inset: 0;
+}
+
+.folder-link {
+  position: absolute;
+  z-index: 5;
+  inset: 0;
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  outline: none;
+}
+
+.folder-link:focus-visible {
+  outline: 2px solid #171717;
+  outline-offset: -7px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .text-link:hover {
+    color: #fff;
+    text-decoration-color: #aaa;
+  }
+
+  /* Slip a finger under the cover: it slides off the pile and lifts on its
+     spine, so you can see there is paper in there. */
+  /* The cover swings off its spine far enough to read as opening. The old
+     version nudged the jacket up the pile instead, which looked like the stack
+     moving rather than the folder unlatching. */
+  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:hover) .folder-cover,
+  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:focus-visible) .folder-cover {
+    transform: translate3d(-7px, 0, 0) rotateY(-15deg);
+  }
+
+  /* No wash on hover. This gradient is painted across the folder box and the tab
+     sits outside that box, so it can only ever darken one of the two -- which is
+     the one thing the folder and its tab must never do. The depth now comes
+     entirely from the lift and from the shadow both of them throw, which is
+     identical on both by construction rather than by matching numbers. */
+
+  /* The tab and the body are the same piece of card, so nothing moves relative
+     to anything else: the whole jacket comes up off the pile. Lifting the tab
+     alone made it read as a separate thing sitting on top of the folder. */
+  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:hover),
+  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:focus-visible) {
+    transform: translate3d(0, -6px, 0);
+  }
+
+  /* One object, one shadow: the tab gets exactly what the body gets, thrown
+     upwards onto the jacket behind. Any downward offset would put the tab
+     above its own folder, which is the one thing it must never look like. */
+  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:hover) .folder-tab,
+  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:focus-visible) .folder-tab {
+    box-shadow: 0 -10px 26px rgb(0 0 0 / 30%);
+  }
+
+  /* The lifted edge has to throw a shadow, or the gap reads as misalignment --
+     but upward, like the tab and the body. Thrown down and to the right, as it
+     was, it put a second light source on one piece of card, and that is what
+     made the folder read as a different colour from its own tab. */
+  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:hover) .folder-cover-front,
+  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:focus-visible) .folder-cover-front {
+    box-shadow: 20px -4px 34px rgb(0 0 0 / 24%);
+  }
+
+  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:hover) .folder-back,
+  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:focus-visible) .folder-back {
+    box-shadow: 0 -10px 26px rgb(0 0 0 / 30%);
+  }
+
+  .folder-group:has(.folder-link:hover) .folder-index span {
+    transform: translate(2px, -2px);
+  }
+
+  /* Press pushes the folio back down onto the table. */
+  .artifact:hover {
+    box-shadow: 0 10px 26px rgb(0 0 0 / 14%);
+  }
+
+  .folder-group:has(.folder-link:active) .folder-cover {
+    transform: translate3d(-2px, 0, 0) rotateY(-5deg);
+    transition-duration: 150ms;
+  }
+}
+
+/* Stage one: the other jackets leave; the chosen one stays pinned in place. */
+.home-route[data-phase='exiting'] .page-shell {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-14px);
+}
+
+.home-route[data-phase='exiting'] .folder-group:not([data-selected='true']) {
+  pointer-events: none;
+  transform: translate3d(0, calc(100% + 72px), 0);
+  transition-delay: var(--exit-delay);
+  transition-duration: var(--exit);
+  transition-timing-function: var(--ease-out-quart);
+}
+
+/* Wind-up. It loads backwards down the desk before being thrown up it — take
+   this out and the skid starts from nothing and reads weightless. */
+.home-route[data-phase='exiting'] .folder-group[data-selected='true'] {
+  pointer-events: none;
+  transform: translate3d(0, 15px, 0);
+  transition: transform var(--wind-up) cubic-bezier(.4, 0, .75, .5);
+}
+
+.home-route[data-phase='exiting'] .folder-group[data-selected='true'] .folder-back {
+  box-shadow: 0 -14px 34px rgb(0 0 0 / 34%);
+}
+
+.home-route[data-phase='exiting'] .folder-index {
+  opacity: 0;
+  transition: opacity 160ms ease-out;
+}
+
+/* ---------------------------------------------------------------------------
+   The travelling folder. Anchored on the destination and pushed back onto the
+   pile with a translate, so the trip runs on the compositor and only the size
+   interpolates.
+
+   It does the trip and nothing else. The cover stays shut the whole way and the
+   real file — standing in the same place, same closed cover, same tab, with its
+   text already on the sheet — takes over the frame it lands. That is the only
+   way the cover can open over real text instead of over a blank rectangle that
+   fills in afterwards.
+   ------------------------------------------------------------------------- */
+.travelling-folder {
+  position: fixed;
+  z-index: 1000;
+  color: var(--dark-ink);
+  pointer-events: none;
+  will-change: transform, width, height;
+}
+
+.travelling-folder .folder-shell {
+  position: absolute;
+  inset: 0;
+}
+
+.travelling-folder[data-phase='opening'] {
+  transition:
+    transform var(--travel) var(--ease-throw),
+    width var(--travel) var(--ease-skid),
+    height var(--travel) var(--ease-skid);
+}
+
+/* Airborne while it travels, then the shadow slams shut. It lands at 55% of the
+   trip, well before the folder stops creeping — that early contact is what reads
+   as weight now that nothing bounces. */
+.travelling-folder .folder-back {
+  box-shadow: 0 54px 80px rgb(0 0 0 / 50%), 0 8px 24px rgb(0 0 0 / 30%);
+  transition: box-shadow calc(var(--travel) * .55) var(--ease-out-quart);
+}
+
+/* The shadow it hands over wearing has to be the one the real folder is already
+   wearing underneath. */
+.travelling-folder[data-phase='opening'] .folder-back {
+  box-shadow:
+    0 -2px 0 rgb(255 255 255 / 6%) inset,
+    0 26px 70px rgb(0 0 0 / 46%),
+    0 4px 14px rgb(0 0 0 / 34%);
+}
+
+@keyframes folderCast {
+  0% { opacity: 0; }
+  26% { opacity: .9; }
+  58% { opacity: .9; }
+  100% { opacity: 0; }
+}
+
+/* ---------------------------------------------------------------------------
+   Going back to the index. Two moves, not one, because two is what reads as
+   weight: the desk clears and the cover falls, so what is sitting there is a
+   whole closed folder; then that folder is shoved off to the right, flat, with
+   no turn in it at all. Only once it is gone does the drawer wheel in from the
+   left. One object leaving, then one object arriving -- never both at once.
+   ------------------------------------------------------------------------- */
+/* Pinned to the viewport for the whole exit. The case page is roughly three
+   screens tall, and anything that size moving under you drags the scrollable
+   area with it; pinned, nothing it does can overflow the document. */
+.case-page[data-leaving='true'] {
+  position: fixed;
+  inset: 0;
+  overflow: clip;
+}
+
+/* Pinning would snap the page back to its top, so the desk gives back exactly
+   what was scrolled away: the frame you leave from is the one you were on. */
+.case-page[data-leaving='true'] .case-desk {
+  margin-top: calc(var(--leave-y, 0px) * -1);
+}
+
+/* Move one, beat one: the cover falls shut over the paper it opened. */
+.case-page[data-leaving='true'] .folder-cover[data-open='true'] {
+  transform: rotateY(0deg);
+  transition: transform var(--shut) var(--ease-cover);
+}
+
+/* Everything that is not the folder goes while the cover falls, so what slides
+   away is a closed folder with its tab still readable, and not a page with a
+   headline still on it. */
+.case-page[data-leaving='true'] .case-line,
+.case-page[data-leaving='true'] .case-subheader {
+  animation: none;
+  opacity: 0;
+  transform: translateY(-12px);
+  transition:
+    opacity var(--shut) ease-out,
+    transform var(--shut) var(--ease-out-cubic);
+}
+
+.case-page[data-leaving='true'] .next-project {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity calc(var(--shut) * .6) ease-out;
+}
+
+/* Move one, beat two: off the desk to the right, flat. 50vw past its own width
+   clears the gap between the folder's left edge and the right of the screen, so
+   it is genuinely gone before anything else starts. Same curve as the
+   file-to-file slide -- it is the same gesture, pointed the other way. */
+.case-page[data-leaving='true'] .case-folder {
+  animation: fileShoveOut var(--shove) var(--ease-in-out-cubic) var(--shut) both;
+}
+
+@keyframes fileShoveOut {
+  to { transform: translate3d(calc(100% + 50vw), 0, 0); }
+}
+
+/* Move two. The drawer comes in flat from the left and settles in the middle --
+   the same gesture the folder just made, pointed back at you. No fade: the
+   folder left solid, so this arrives solid, or the two stop being one exchange.
+   The weight lives in the curve, not the clock: it enters carrying speed and
+   spends most of the 700ms bleeding it off. The beat in front of it is what
+   makes the two read as two moves instead of one crossfade. */
+.home-route[data-enter='arriving'] {
+  position: fixed;
+  inset: 0;
+  animation: indexSlideIn var(--arrive) var(--ease-out-quart) var(--beat) both;
+}
+
+@keyframes indexSlideIn {
+  from {
+    transform: translate3d(-100%, 0, 0);
+  }
+}
+
+/* Arriving by roll, the index is already assembled -- staggering it in on top
+   of the turn would say "this is loading now", which is exactly wrong. The
+   suppression has to outlive the roll ('done'), or the reveal keyframes take
+   the page back the instant the turn ends and it reads as a reload. */
+.home-route[data-enter='arriving'] .reveal,
+.home-route[data-enter='done'] .reveal {
+  opacity: 1;
+  animation: none;
+  transform: none;
+}
+
+/* ---------------------------------------------------------------------------
+   Project route — a desk with a folder lying on it, not a page painted in the
+   folder's colour.
+   ------------------------------------------------------------------------- */
+.case-page {
+  position: relative;
+  min-height: 100svh;
+  overflow-x: clip;
+  color: var(--ink);
+  background: var(--desk);
+}
+
+.case-desk {
+  width: min(calc(100% - 48px), 1650px);
+  min-height: 100svh;
+  margin-inline: auto;
+  padding-top: 24px;
+}
+
+.case-subheader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin: 0 0 clamp(38px, 4vw, 62px);
+  padding-bottom: 15px;
+  border-bottom: 1px solid rgb(233 231 225 / 16%);
+  color: var(--muted);
+  font-family: "IBM Plex Mono", Consolas, monospace;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: .055em;
+  line-height: 18px;
+  text-transform: uppercase;
+}
+
+.case-subheader a {
+  text-decoration: none;
+  transition: color 180ms ease;
+}
+
+.case-subheader a span {
+  display: inline-block;
+  margin-right: 8px;
+  transition: transform 180ms ease;
+}
+
+.case-subheader p {
+  margin: 0;
+}
+
+/* The arrow leads on the way back and follows on the way forward. */
+.case-subheader .case-next span {
+  margin-right: 0;
+  margin-left: 8px;
+}
+
+.case-hero {
+  max-width: 1150px;
+  margin: 0 0 clamp(30px, 3.2vw, 50px);
+}
+
+.case-hero .technical-label {
+  color: var(--faint);
+}
+
+.case-hero h1 {
+  margin-bottom: 26px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(72px, 14vw, 210px);
+  font-weight: 400;
+  letter-spacing: -.075em;
+  line-height: .78;
+}
+
+/* The subtitle moved off the desk and onto the paper, where the file opens. */
+.case-sheet-lead {
+  max-width: 24ch;
+  margin: 0 0 clamp(56px, 7vw, 104px);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(28px, 3.4vw, 52px);
+  letter-spacing: -.038em;
+  line-height: 1.06;
+}
+
+/* The folder itself: a bounded object resting on the desk. */
+/* Shifted right so the opened cover has desk to lie on. */
+.case-folder {
+  position: relative;
+  width: auto;
+  margin-top: 49px;
+  margin-left: var(--flap);
+}
+
+/* Typed straight into the address bar there is no arrival to play: the file is
+   simply already open, and always was. */
+.case-folder .folder-cover[data-open='true'] {
+  transform: rotateY(-180deg);
+  transition: none;
+}
+
+/* The shell runs thousands of pixels past the fold, so its centre — where the
+   perspective would otherwise vanish to — sits far below the screen and skews
+   the swing. Pinned to where the travelling copy had it: half of the 1.35svh
+   the copy was ever tall. */
+.case-folder .folder-shell {
+  perspective-origin: 50% 67.5svh;
+}
+
+/* Shut for as long as the file is still on its way. */
+.case-page:is([data-open='closed'], [data-open='opening'], [data-open='rising'])
+  .case-folder .folder-cover[data-open='true'] {
+  transform: rotateY(0deg);
+  transition: none;
+}
+
+/* And then it falls open, on its own hinge, over a sheet that has been carrying
+   this text since the page mounted. Nothing arrives after it — the cover
+   uncovers, right to left, the way a cover does. */
+.case-page[data-open='landed'] .case-folder .folder-cover[data-open='true'] {
+  transform: rotateY(-180deg);
+  transition: transform var(--flip) var(--ease-cover) var(--flip-delay);
+}
+
+.case-page[data-open='landed'] .case-folder .folder-cast {
+  animation: folderCast var(--flip) var(--ease-cover) var(--flip-delay) both;
+}
+
+/* The sheet is pages deep; the shadow only has to exist where the swing can be
+   seen, and a page-tall 170px blur is real milliseconds of paint. */
+.case-folder .folder-cast {
+  bottom: auto;
+  height: 150svh;
+}
+
+.case-folder .folder-back {
+  box-shadow:
+    0 -2px 0 rgb(255 255 255 / 6%) inset,
+    0 26px 70px rgb(0 0 0 / 46%),
+    0 4px 14px rgb(0 0 0 / 34%);
+}
+
+.paper-sheet {
+  position: relative;
+  z-index: 1;
+  padding: clamp(30px, 6vw, 96px);
+  overflow: hidden;
+  color: #191919;
+  background:
+    linear-gradient(90deg, rgb(0 0 0 / 2.5%) 1px, transparent 1px) 0 0 / 48px 48px,
+    var(--paper);
+  border-radius: 2px 2px 0 0;
+}
+
+.paper-sheet::after {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 80px rgb(45 38 28 / 7%);
+  content: '';
+}
+
+.paper-sheet .technical-label {
+  color: rgb(23 23 23 / 56%);
+}
+
+/* ---------------------------------------------------------------------------
+   Arriving. Everything here is about the desk around the file: what is on the
+   paper is never staged, it is already printed. The only things that come and
+   go are the chrome and the headline.
+   ------------------------------------------------------------------------- */
+/* Invisible is not unclickable. This bar holds both Indice and Siguiente, and
+   a link at opacity 0 still hit-tests -- clicking one mid-transition cancels
+   the sequence half-played. */
+.case-page[data-open='closed'] .case-subheader {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The file is not on the desk yet — the copy flying up from the pile is. */
+.case-page:is([data-open='closed'], [data-open='opening']) .case-folder,
+.case-page:is([data-open='closed'], [data-open='opening']) .next-project {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.case-page:is([data-open='closed'], [data-open='opening'], [data-open='rising'])
+  .case-line {
+  opacity: 0;
+}
+
+/* Only on the way in from the index. Coming from another file the bar never
+   left, and fading it back in would blink a header that was already there. */
+.case-page[data-open='opening'] .case-subheader {
+  animation: caseFade 420ms ease-out both;
+  animation-delay: 220ms;
+}
+
+/* Held back until the swinging cover is edge-on and no longer sweeping across
+   the headline. OPEN.reveal keeps the phase alive long enough to finish. */
+.case-page[data-open='landed'] .case-line {
+  animation: caseLine var(--reveal) var(--ease-out-cubic) both;
+  animation-delay: calc(var(--flip-delay) + var(--flip) * .5 + var(--i) * var(--line-stagger));
+}
+
+/* ---------------------------------------------------------------------------
+   File to file. The one on the desk shuts over what you were reading, is pushed
+   off to the left, and — after the same beat of bare desk the index exit takes —
+   the next comes up from under the fold and opens. Three moves, never blended:
+   a file does not dissolve into another file.
+
+   The first two are the index exit's own moves on the same tokens, mirrored:
+   one file leaving the desk is one gesture, whichever way it goes out.
+   ------------------------------------------------------------------------- */
+.case-page[data-swap='out']:not([data-leaving='true'])
+  .case-folder .folder-cover[data-open='true'] {
+  transform: rotateY(0deg);
+  transition: transform var(--shut) var(--ease-cover);
+}
+
+/* Off to the left, flat, no turn in it — 50vw past its own width clears the gap
+   between the folder's right edge and the left of the screen. Yields to the
+   index exit, which shoves the same folder the other way. */
+.case-page[data-swap='out']:not([data-leaving='true']) .case-folder {
+  animation: fileSlideOut var(--shove) var(--ease-in-out-cubic) var(--shut) both;
+}
+
+@keyframes fileSlideOut {
+  to { transform: translate3d(calc(-100% - 50vw), 0, 0); }
+}
+
+/* The desk clears while the cover falls, so what leaves is a closed folder with
+   its tab still readable — not a page with a headline still on it. */
+.case-page[data-swap='out'] .case-line {
+  /* Whatever reveal was still playing, the desk is being cleared now. */
+  animation: none;
+  opacity: 0;
+  transform: translateY(-12px);
+  transition:
+    opacity var(--shut) ease-out,
+    transform var(--shut) var(--ease-out-cubic);
+}
+
+.case-page[data-swap='out'] .next-project {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity calc(var(--shut) * .6) ease-out;
+}
+
+/* Up from under the fold, already carrying its text, and shut. 100svh is more
+   than the gap it has to cover, but on this curve the part below the screen is
+   spent in the first fifty milliseconds. The beat in front of it is the bare
+   desk between the two files — without it they read as one crossfade. */
+.case-page[data-open='rising'] .case-folder {
+  animation: fileRise var(--rise) var(--ease-throw) var(--beat) both;
+}
+
+@keyframes fileRise {
+  from { transform: translate3d(0, 100svh, 0); }
+}
+
+@keyframes caseFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes caseLine {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.case-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(250px, .75fr);
+  gap: clamp(48px, 8vw, 130px);
+  padding-bottom: clamp(70px, 10vw, 145px);
+}
+
+.case-overview h2 {
+  max-width: 760px;
+  margin-bottom: 26px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(38px, 5vw, 74px);
+  font-weight: 400;
+  letter-spacing: -.05em;
+  line-height: .98;
+}
+
+.case-lead {
+  max-width: 66ch;
+  margin-bottom: 0;
+  font-size: 16px;
+  line-height: 1.65;
+}
+
+.case-metadata {
+  margin: 0;
+  font-family: "IBM Plex Mono", Consolas, monospace;
+}
+
+.case-metadata div {
+  display: grid;
+  grid-template-columns: 78px 1fr;
+  gap: 14px;
+  padding: 13px 0;
+  border-bottom: 1px solid rgb(23 23 23 / 20%);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.case-metadata dt {
+  color: rgb(23 23 23 / 53%);
+  font-weight: 500;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+
+.case-metadata dd {
+  margin: 0;
+}
+
+.narrative-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(28px, 5vw, 72px);
+  padding: clamp(66px, 9vw, 130px) 0;
+  border-top: 1px solid rgb(23 23 23 / 24%);
+  border-bottom: 1px solid rgb(23 23 23 / 24%);
+}
+
+.narrative-grid h3 {
+  margin-bottom: 20px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(27px, 3vw, 42px);
+  font-weight: 400;
+  letter-spacing: -.035em;
+  line-height: 1.03;
+}
+
+.narrative-grid section > p:last-child,
+.case-close > div > p:last-child {
+  margin-bottom: 0;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.artifact-grid {
+  display: grid;
+  grid-template-columns: 1.4fr .8fr;
+  gap: 18px;
+  padding: clamp(70px, 10vw, 145px) 0;
+}
+
+/* Loose on the paper: push them around. `touch-action: none` is what lets a
+   finger drag one instead of scrolling the page out from under it. */
+.artifact {
+  min-height: 260px;
+  padding: clamp(24px, 3vw, 42px);
+  border: 1px solid rgb(23 23 23 / 25%);
+  background: #e7e3da;
+  cursor: grab;
+  touch-action: none;
+  transform: rotate(var(--tilt, 0deg));
+  transition: box-shadow 220ms var(--ease-out-cubic);
+}
+
+.artifact[data-dragging='true'] {
+  z-index: 4;
+  cursor: grabbing;
+  box-shadow: 0 24px 50px rgb(0 0 0 / 28%), 0 4px 10px rgb(0 0 0 / 18%);
+  transition: none;
+}
+
+.artifact-system {
+  display: flex;
+  flex-direction: column;
+}
+
+.system-map {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+}
+
+.system-map span {
+  display: grid;
+  width: clamp(75px, 9vw, 125px);
+  aspect-ratio: 1;
+  place-items: center;
+  border: 1px solid #171717;
+  border-radius: 50%;
+  font-family: "IBM Plex Mono", Consolas, monospace;
+  font-size: 10px;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.system-map i {
+  width: clamp(20px, 5vw, 80px);
+  height: 1px;
+  background: #171717;
+}
+
+.artifact-note {
+  --tilt: 1deg;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: #c9c5bc;
+}
+
+.artifact-note .stamp {
+  align-self: flex-start;
+  padding: 6px 9px;
+  border: 1px solid currentColor;
+  font-family: "IBM Plex Mono", Consolas, monospace;
+  font-size: 10px;
+  letter-spacing: .08em;
+}
+
+.artifact-note p {
+  max-width: 28ch;
+  margin: 50px 0 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(22px, 2.5vw, 35px);
+  letter-spacing: -.03em;
+  line-height: 1.08;
+}
+
+.artifact-process {
+  grid-column: 1 / -1;
+  min-height: 0;
+}
+
+.artifact-process ol {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 18px;
+  padding: 0;
+  margin: 42px 0 0;
+  list-style: none;
+}
+
+.artifact-process li {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding-top: 16px;
+  border-top: 1px solid rgb(23 23 23 / 30%);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(22px, 2.5vw, 34px);
+}
+
+.artifact-process li span {
+  font-family: "IBM Plex Mono", Consolas, monospace;
+  font-size: 10px;
+}
+
+.case-close {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: clamp(40px, 8vw, 130px);
+  padding-top: clamp(56px, 8vw, 100px);
+  border-top: 1px solid rgb(23 23 23 / 24%);
+}
+
+/* The next folder, waiting its turn on the same desk. */
+.next-project {
+  position: relative;
+  height: 230px;
+  margin: 180px 0 0;
+  color: var(--dark-ink);
+  background: var(--folder);
+  border: 0;
+  border-radius: 3px 3px 0 0;
+  box-shadow: 0 -2px 10px rgb(0 0 0 / 22%);
+  transform: translate3d(0, 0, 0);
+  transform-origin: center bottom;
+  transition:
+    transform 480ms var(--ease-out-cubic),
+    box-shadow 480ms var(--ease-out-cubic);
+}
+
+.next-project a {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 28px clamp(24px, 4vw, 62px);
+  text-decoration: none;
+}
+
+.next-tab {
+  position: absolute;
+  bottom: 100%;
+  left: clamp(20px, 4.5vw, 72px);
+  width: clamp(210px, 24vw, 330px);
+  height: 48px;
+  padding: 15px 28px 0;
+  background: var(--folder);
+  border-radius: 30px 30px 0 0;
+  font-family: "IBM Plex Mono", Consolas, monospace;
+  font-size: 10px;
+  letter-spacing: .075em;
+  text-transform: uppercase;
+}
+
+.next-title {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(46px, 7vw, 105px);
+  letter-spacing: -.06em;
+  line-height: .9;
+}
+
+.next-index {
+  font-family: "IBM Plex Mono", Consolas, monospace;
+  font-size: 11px;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .case-subheader a:hover {
+    color: var(--ink);
+  }
+
+  .case-subheader a:hover span {
+    transform: translateX(-3px);
+  }
+
+  .case-subheader .case-next:hover span {
+    transform: translateX(3px);
+  }
+
+  .next-project:hover {
+    box-shadow: 0 -16px 40px rgb(0 0 0 / 34%);
+    transform: translate3d(0, -10px, 0);
+  }
+
+  .next-project:active {
+    transform: translate3d(0, -3px, 0);
+    transition-duration: 150ms;
+  }
+}
+
+@media (max-width: 767px) {
+  :root {
+    --folder-step: 54px;
+    --flap: 64px;
+  }
+
+  /* Only the number survives the narrow flap; the label would wrap to shreds. */
+  .folder-cover-note {
+    padding-inline: 10px;
+  }
+
+  .folder-cover-note .technical-label {
+    display: none;
+  }
+
+  .folder-cover-number {
+    font-size: 26px;
+  }
+
+  .page-shell {
+    padding: 64px 0 84px;
+  }
+
+  .overview-grid {
+    grid-template-columns: 1fr;
+    gap: 26px;
+    margin-top: 54px;
+  }
+
+  .project-footer {
+    min-height: 312px;
+  }
+
+  .folder-stack {
+    width: calc(100% - 24px);
+  }
+
+  /* Eight lanes will not fit across a phone, so the tabs repeat over three
+     positions instead — which is what a real drawer of third-cut folders does. */
+  .folder-tab {
+    --tab-base: 12px;
+    --tab-w: min(44vw, 190px);
+    --tab-lane: var(--tab-slot, 0);
+    --tab-lanes: 2;
+    height: 45px;
+    padding-inline: clamp(10px, 3vw, 18px);
+    font-size: 20px;
+  }
+
+  .folder-index {
+    top: 18px;
+    right: 16px;
+    font-size: 9px;
+  }
+
+  .case-desk {
+    width: calc(100% - 24px);
+    padding-top: 18px;
+  }
+
+  .case-subheader {
+    margin-bottom: 64px;
+  }
+
+  .case-subheader p {
+    max-width: 15ch;
+    text-align: right;
+  }
+
+  .case-hero {
+    margin-bottom: 72px;
+  }
+
+  .case-hero h1 {
+    font-size: clamp(68px, 28vw, 120px);
+  }
+
+  .case-folder {
+    margin-top: 45px;
+  }
+
+  .folder-shell {
+    padding: 5px 5px 0;
+  }
+
+  .folder-paper {
+    inset: 5px 5px 0;
+  }
+
+  .paper-sheet {
+    padding: 30px 22px;
+  }
+
+  .case-overview,
+  .narrative-grid,
+  .artifact-grid,
+  .case-close {
+    grid-template-columns: 1fr;
+  }
+
+  .case-overview {
+    gap: 46px;
+  }
+
+  .narrative-grid {
+    gap: 54px;
+  }
+
+  .artifact-grid {
+    gap: 12px;
+  }
+
+  .artifact-process {
+    grid-column: auto;
+  }
+
+  .artifact-process ol {
+    grid-template-columns: 1fr;
+  }
+
+  /* The flap costs the sheet ~60px; three circles in a row no longer fit and the
+     sheet clips its own overflow, so the map stacks instead of losing a node. */
+  .system-map {
+    flex-direction: column;
+    gap: 10px;
+    padding-block: 30px 14px;
+  }
+
+  .system-map span {
+    width: 76px;
+    font-size: 8px;
+  }
+
+  .system-map i {
+    width: 1px;
+    height: 20px;
+  }
+
+  /* The tilt pushes a corner past the clip on a narrow sheet. */
+  .artifact-note {
+    --tilt: 0deg;
+  }
+
+  .case-close {
+    gap: 42px;
+  }
+
+  .next-tab {
+    left: 12px;
+  }
+
+  .next-project {
+    height: 190px;
+    margin-top: 120px;
+  }
+}
+
+@media (max-width: 390px) {
+  .folder-tab {
+    font-size: 18px;
+  }
+
+  .folder-index {
+    max-width: 100px;
+    text-align: right;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    scroll-behavior: auto !important;
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
+  }
+
+  .reveal {
+    opacity: 1;
+    transform: none;
+  }
+
+  .travelling-folder {
+    display: none;
+  }
+
+  .case-page[data-leaving='true'],
+  .home-route[data-enter='arriving'] {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+
+  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:hover) .folder-cover,
+  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:focus-visible) .folder-cover,
+  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:hover),
+  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:focus-visible) {
+    transform: none;
+  }
+}
