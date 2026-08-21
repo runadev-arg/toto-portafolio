@@ -357,8 +357,22 @@ function isPlainPrimaryClick(event: MouseEvent<HTMLAnchorElement>) {
   )
 }
 
+/*
+ * One list for the session. A MediaQueryList is live -- .matches is re-evaluated
+ * on every read, not snapshotted when it is built -- so this still tracks the
+ * setting being changed mid-visit.
+ *
+ * It matters because of where this is called from: the first line of the decrypt
+ * hover handler, which runs once per character the pointer crosses. Every one of
+ * those was parsing the query string and allocating a list object to read one
+ * boolean off it. Built on first use rather than at module scope so nothing
+ * touches window at import time.
+ */
+let reduceMotion: MediaQueryList | null = null
+
 function prefersReducedMotion() {
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  reduceMotion ??= window.matchMedia('(prefers-reduced-motion: reduce)')
+  return reduceMotion.matches
 }
 
 /*
@@ -436,6 +450,42 @@ const DECRYPT = {
     'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*()_+-={}[];:,.<>/?',
 } as const
 
+/*
+ * Reading a character's own width is a forced layout of the WHOLE document --
+ * Blink has no partial answer for getBoundingClientRect -- and it was being paid
+ * once per character the pointer crossed. Measured at 1.98ms per character on
+ * this page, so a hand sweeping one line of the intro spent 40-120ms with the
+ * main thread blocked. Worse, layout is always dirty when it runs: the churn
+ * writes textContent every forty milliseconds and the release writes three
+ * inline properties, so each hover forced the layout the last one invalidated.
+ *
+ * The measurement is a property of the glyph in its box, so it is taken once and
+ * kept. Two things can move it, and both bump the generation rather than trying
+ * to repair single entries: a resize, which is also what browser zoom fires, and
+ * the real face landing over the fallback -- @fontsource ships font-display:
+ * swap, so an early hover can measure Arial and pin Arial's width to a glyph
+ * that is about to become IBM Plex.
+ */
+const widths = new WeakMap<HTMLElement, { gen: number; px: string }>()
+let widthGen = 0
+let widthWatched = false
+
+function pinnedWidth(char: HTMLElement) {
+  if (!widthWatched) {
+    widthWatched = true
+    const bump = () => {
+      widthGen++
+    }
+    window.addEventListener('resize', bump, { passive: true })
+    void document.fonts.ready.then(bump)
+  }
+  const hit = widths.get(char)
+  if (hit && hit.gen === widthGen) return hit.px
+  const px = `${char.getBoundingClientRect().width}px`
+  widths.set(char, { gen: widthGen, px })
+  return px
+}
+
 /* One span per character, so a pointer can address them one at a time, inside
    one span per word that refuses to break. The word wrapper is not decoration:
    a character pinned to its own width is an atomic inline box, and a line is
@@ -467,6 +517,30 @@ function splitChars(node: ReactNode, path = 'c'): ReactNode {
     return cloneElement(node, undefined, splitChars(node.props.children, `${path}e`))
   }
   return node
+}
+
+/*
+ * splitChars is pure and the copy is literals, so the same string can hand back
+ * the same element tree forever. That buys more than skipping the split: React
+ * bails out of a subtree whose element is identical to last render's, so the
+ * three hundred-odd character spans under a cached line stop being reconciled at
+ * all. The index re-renders once mid-navigation -- setExitState, on the click --
+ * and that render was rebuilding every span on the page in order to change a
+ * data attribute on eight folders, on the exact frame the pile starts dropping.
+ *
+ * Only strings are cached. The one line carrying an <em> arrives as a fresh
+ * array every render and falls through untouched.
+ */
+const splitCache = new Map<string, ReactNode>()
+
+function splitCached(node: ReactNode): ReactNode {
+  if (typeof node !== 'string') return splitChars(node)
+  let made = splitCache.get(node)
+  if (made === undefined) {
+    made = splitChars(node)
+    splitCache.set(node, made)
+  }
+  return made
 }
 
 function DecryptedText({ children }: { children: ReactNode }) {
@@ -509,7 +583,7 @@ function DecryptedText({ children }: { children: ReactNode }) {
       const char = target.closest<HTMLElement>('.decrypt-char')
       if (!char || churning.has(char)) return
       // Measured as an inline glyph, then pinned as a box of that exact width.
-      char.style.width = `${char.getBoundingClientRect().width}px`
+      char.style.width = pinnedWidth(char)
       char.style.display = 'inline-block'
       char.style.textAlign = 'center'
       churning.set(char, DECRYPT.frames)
@@ -529,7 +603,7 @@ function DecryptedText({ children }: { children: ReactNode }) {
       {/* The real line stays in the accessibility tree; only the churn is hidden. */}
       <span className="sr-only">{children}</span>
       <span className="decrypt-face" ref={face} aria-hidden="true">
-        {splitChars(children)}
+        {splitCached(children)}
       </span>
     </span>
   )
@@ -586,9 +660,21 @@ function jitter(index: number, salt: number) {
  * between two of them, so any of these that disagreed would be a seam at the
  * frame they swap.
  */
+/*
+ * Derived entirely from a frozen record in a frozen list, so it is the same
+ * object for the life of the page and can be built once. Nobody mutates what
+ * comes back: two call sites spread it and two hand it straight to React as a
+ * style prop, which React reads and never writes. Those two also get a
+ * referentially stable style object out of it, which React short-circuits before
+ * it walks the keys.
+ */
+const folderVarCache = new Map<Project, ColorStyle>()
+
 function folderVars(project: Project): ColorStyle {
+  const cached = folderVarCache.get(project)
+  if (cached) return cached
   const index = lane(project)
-  return {
+  const vars: ColorStyle = {
     '--folder': project.color,
     '--folder-count': projects.length,
     '--tab-cut': index % TAB_CUTS,
@@ -611,6 +697,8 @@ function folderVars(project: Project): ColorStyle {
     '--leaf-b-w': `${22 + jitter(index, 11) * 7}%`,
     '--leaf-b-h': `${4 + jitter(index, 12) * 1.6}px`,
   }
+  folderVarCache.set(project, vars)
+  return vars
 }
 
 function rectData(rect: DOMRect): Rect {
@@ -1347,7 +1435,12 @@ function App() {
 
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  })
+    // Scoped to route, which is the only value in here that changes between
+    // renders -- onKey reaches stepProject, and everything else it touches is a
+    // ref or a setState, which React keeps stable for the life of the component.
+    // With no list at all this tore down and re-registered on every commit, and
+    // a navigation makes six of them.
+  }, [route])
 
   /*
    * The same step under a thumb. Touch only: the desk cards are dragged with a
@@ -1383,15 +1476,25 @@ function App() {
       stepProject(dx < 0 ? 1 : -1)
     }
 
-    window.addEventListener('pointerdown', onDown)
-    window.addEventListener('pointerup', onUp)
-    window.addEventListener('pointercancel', forget)
+    // Passive because nothing in here calls preventDefault -- the sideways guard
+    // above decides after the fact, it never cancels the gesture. A non-passive
+    // pointerdown on the window puts it in the blocking region the compositor
+    // has to ask the main thread about before it can scroll a touch.
+    window.addEventListener('pointerdown', onDown, { passive: true })
+    window.addEventListener('pointerup', onUp, { passive: true })
+    window.addEventListener('pointercancel', forget, { passive: true })
     return () => {
       window.removeEventListener('pointerdown', onDown)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', forget)
     }
-  })
+    // Scoped to route for the same reason as the keys above, but here it also
+    // fixes a dropped gesture: `from` lives in this closure, and with no list the
+    // effect was rebuilt on every commit with `from` back to null. Six commits
+    // fire in the three seconds after a swap -- which is exactly when the next
+    // swipe arrives -- and any one of them landing between the finger going down
+    // and coming up threw the swipe away.
+  }, [route])
 
   const activeProject =
     route.kind === 'case' ? projects.find((item) => item.id === route.slug) : null

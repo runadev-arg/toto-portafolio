@@ -155,6 +155,20 @@
   --ease-cover: cubic-bezier(.5, 0, .82, .86);
 }
 
+/* The one token on this page that changes under the pointer. Typed, so the six
+   declarations that read it substitute a number instead of re-parsing a token
+   stream on every style recalc of every folder child. It has to inherit -- the
+   cover, the sheet and both leaves read it off the group -- so this narrows the
+   cost of the invalidation, not its scope. Every value it is ever given (1,
+   .26, .24) is a valid <number> and round-trips exactly, and no transition in
+   this file names a custom property, so nothing starts animating that was not
+   animating before. */
+@property --peek {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -251,7 +265,13 @@ h3 {
   display: flex;
   min-height: 100svh;
   flex-direction: column;
-  overflow: hidden;
+  /* clip, not hidden: the same clip rectangle, but not a scroll container. The
+     covers deliberately run past the foot of the stack, and under `hidden` that
+     overflow made this box scrollable -- so every transform in the pile was
+     updating a scrollable area that can never be scrolled, and an anchor jump
+     to #projects had a container in here it could scroll first. Already a flex
+     container, so it was never relying on `hidden` for a formatting context. */
+  overflow: clip;
   background: var(--desk);
 }
 
@@ -466,6 +486,18 @@ em {
   transition: translate calc(var(--peel) * 1.5) var(--ease-out-cubic) 40ms;
 }
 
+/* Only the file lying open on the desk ever throws this. In the pile and on the
+   travelling copy nothing raises its opacity above 0 -- there are exactly three
+   rules for .folder-cast and the other two are scoped to .case-folder -- but its
+   170px blur plus 24px spread still contributed 194px of ink overflow on all
+   four sides of nine folders. That is what sized those compositor layers, and
+   how many tiles a shadow transition had to re-raster. If the cast is ever
+   animated in the pile, delete this rule first. */
+.folder-group .folder-cast,
+.travelling-folder .folder-cast {
+  display: none;
+}
+
 .folder-cast {
   position: absolute;
   z-index: 2;
@@ -566,6 +598,16 @@ em {
   content: '';
 }
 
+/* On the copy the cover never turns -- --peek is 0 in there and the data-open
+   rules all require .case-folder -- so this face is backface-hidden for the
+   whole trip and is never painted. It was still being laid out on every frame
+   of the 700ms width/height morph: a flex container holding a Georgia number at
+   clamp(40px, 4.6vw, 76px). Kept in the DOM, because all three components build
+   the same object on purpose; just not laid out here. */
+.travelling-folder .folder-cover-back {
+  display: none;
+}
+
 .folder-cover-back {
   display: flex;
   align-items: flex-start;
@@ -655,7 +697,9 @@ em {
   width: calc(100% / var(--cuts));
   height: var(--tab-h);
   align-items: center;
-  overflow: hidden;
+  /* clip, not hidden: identical clipping, to the same bevelled border box,
+     without making all ten tabs scroll containers. */
+  overflow: clip;
   /* The text has to clear the flank, which eats .45 of the height per side. */
   padding: 3px max(calc(var(--tab-h) * .5), clamp(14px, 1.6vw, 26px)) 0;
   color: var(--dark-ink);
@@ -978,7 +1022,11 @@ em {
   z-index: 1000;
   color: var(--dark-ink);
   pointer-events: none;
-  will-change: transform, width, height;
+  /* transform only. will-change cannot pre-promote a layout animation, so
+     naming width and height here bought nothing -- the size morph relayouts
+     either way, and it has to: scaling instead would stretch the tab's bevel,
+     the grain's 1px stops and every shadow blur along with it. */
+  will-change: transform;
 }
 
 .travelling-folder .folder-shell {
@@ -1266,7 +1314,12 @@ em {
   position: relative;
   z-index: 1;
   padding: clamp(30px, 6vw, 96px);
-  overflow: hidden;
+  /* clip, not hidden. The artifacts on this sheet are dragged by writing
+     transform on every pointermove, and a transformed box feeds its ancestors'
+     scrollable overflow -- so under `hidden` every frame of a drag updated a
+     scroll area on a 2300px sheet. Padding on all four sides already stopped
+     any margin collapsing through, so there was no formatting context to lose. */
+  overflow: clip;
   color: #191919;
   /* One raking highlight down the top of the sheet and nothing else. It is a
      single pass over the element — no background-size, so it cannot tile, and
