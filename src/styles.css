@@ -10,11 +10,101 @@
   --line: #343432;
   --dark-ink: #171717;
   --desk: #171717;
-  --paper: #f5f3ed;
+  /* ---- Paper, and the light on it --------------------------------------- */
+  /* Bond, not card: very high L*, and almost no chroma. That second half is the
+     whole point. The old --paper was #f5f3ed — L* 95.8, C* 3.1 — sitting inside
+     card at L* 92.8, C* 5.5, which is ΔE 3.8 and a luminance ratio of 1.085.
+     At that distance two warm neutrals read as ONE material catching uneven
+     light, which is exactly what it looked like. Real bond inside real manila
+     is about ΔE 23, and the biggest term in it is not lightness — manila runs
+     b* +12 to +22 and office bond runs b* near zero, so Δb* alone is ~24. Ours
+     was 2.3. Most of that gap was closed by moving the card (see the project
+     colours in App.tsx); this closes the rest. */
+  --paper: #fdfcf9;
+  /* The loose sheets are the same stock, only shaded by what is over them, so
+     they sit a couple of L* below the sheet and must stay well above the card.
+     They used to be color-mix(--paper 93%, #2c2415 7%) = L* 90.9, which was
+     BELOW the lightest card at 92.8: the paper poking out of the pile was
+     darker and more chromatic than the folder holding it. Two values, not one,
+     so two sheets read as two. */
+  --paper-leaf: #f7f5ee;
+  --paper-leaf-2: #f4f2ea;
+  /* Occlusion inside a folder is never black. The bounce in there is amber, and
+     a neutral shadow greys the card instead of shading it. */
+  --ao: 58 46 30;
+  /* A trimmed sheet edge is a tiny cylinder that catches the key light. On a
+     6px sliver that one line is a sixth of the whole element, and it is the
+     only first-order paper cue that survives at this size. */
+  --lit: 255 255 255;
   --folder-step: 60px;
   /* How much of the opened cover stays on the desk. The rest runs off the
      left edge, which is what makes it read as a full panel and not a bar. */
   --flap: clamp(132px, 15vw, 250px);
+
+  /* ---- The folder as an object ------------------------------------------ */
+  /* Card stock, not paint. Two crossed sets of fibres at a couple of percent —
+     any more and it stops being material and becomes a texture. Defined once
+     and once only: the tab and the body are one piece of card, and the day
+     they stop agreeing is the day the tab reads as a separate thing lying on
+     top of the folder rather than cut from it. */
+  --card-grain:
+    repeating-linear-gradient(97deg, rgb(0 0 0 / 2.4%) 0 1px, rgb(0 0 0 / 0%) 1px 3px),
+    repeating-linear-gradient(3deg, rgb(255 255 255 / 3%) 0 1px, rgb(255 255 255 / 0%) 1px 4px);
+  /* A folder's front panel is cut shorter than its back, which is the whole
+     reason you can see what is inside one without opening it. Here that strip
+     shows the back panel, then the edges of the paper, then the cover. */
+  --front-drop: 12px;
+  /* The creases the folder is scored with where it folds, so it can grow as it
+     fills. Shared by the cover in the pile and by the one waiting at the foot
+     of a case page — the same card comes off the same die. */
+  --card-spine: linear-gradient(
+    90deg,
+    rgb(0 0 0 / 0%) 0 6px,
+    rgb(0 0 0 / 15%) 6px 7px,
+    rgb(255 255 255 / 13%) 7px 8px,
+    rgb(0 0 0 / 0%) 8px 12px,
+    rgb(0 0 0 / 12%) 12px 13px,
+    rgb(255 255 255 / 10%) 13px 14px,
+    rgb(0 0 0 / 0%) 14px 18px,
+    rgb(0 0 0 / 9%) 18px 19px,
+    rgb(0 0 0 / 0%) 19px
+  );
+  /* How far out of true the pile is allowed to lie. Each folder's own offsets
+     are signed multipliers of these, hashed off its index in App.tsx — so the
+     whole drawer can be squared up or knocked further out from right here. */
+  --slip: 5px;
+  --sit: 3px;
+  --skew: .32deg;
+
+  /* ---- Peeking into a folder -------------------------------------------- */
+  /* Slipping a finger under a cover is one gesture with six moving parts, and
+     they are all driven off a single switch: --peek, 0 at rest and 1 under the
+     pointer, set on the folder and read by everything inside it. Six rules
+     instead of six repetitions of a four-selector prefix — and a press can then
+     collapse the whole thing to a fraction by setting one number, rather than
+     by writing a second, smaller version of all six.
+
+     The old peek was --peek-lift: 6px and --peek-swing: 15deg and nothing else,
+     which read as a folder sliding rather than a folder opening: the cover
+     turned, but nothing came out from under it, and a cover with nothing behind
+     it is a flap. */
+  --peek-lift: 12px;
+  /* 22, measured rather than picked. Below about 20 the lifted cover still
+     overhangs its own folder — the perspective widens it faster than the turn
+     narrows it — and a cover that gets BIGGER when you lift it reads as a card
+     sliding, not as a lid. 22 is just past that crossover: 7px of the sheet
+     comes out from under the free edge and the mouth goes from 12px to 24-35px,
+     roughly tripling. By 28 it is 45px and 68% of the visible band, which is not
+     a folder being peeked into any more, it is a folder half open. */
+  --peek-swing: 22deg;
+  --peek-slide: 11px;
+  /* The mouth: the cover's top edge slides down as it turns, so the strip of
+     back panel and paper above it grows from 12px to 20px. */
+  --peek-mouth: 8px;
+  /* And the contents relax up into it. Paper in a shut folder is compressed;
+     what makes it move is not your hand, it is the cover letting go. */
+  --peek-leaf: 7px;
+  --peek-sheet: 4px;
 
   /* Durations are mirrored by OPEN in src/App.tsx — change both together. */
   /* Mirrored as OPEN.exitStagger / OPEN.windUp in App.tsx. The invariant that
@@ -259,11 +349,17 @@ em {
    The folder object. Same anatomy in the pile, in the travelling copy and on
    the case page, so a folder can move between them without ever being rebuilt:
 
-     tab      the index tab, riveted to the back panel — it never flips
      back     the rear panel; what you see through the gap when the cover lifts
      paper    the sheet inside
+     leaves   the loose sheets, poking out past the short front panel
      cast     the shadow the cover throws while it swings
-     cover    the front panel, hinged on its left spine
+     tab      the index tab, riveted to the back panel — it never flips
+     cover    the front panel, hinged on its left spine, cut short at the top
+
+   Their z-order is that list, and it is the anatomy: the cover is in front of
+   the tab because the tab is part of the back. All six live inside the one
+   element that carries the perspective, so when the cover swings the question
+   of what is in front of what is answered by where the card actually is.
    ------------------------------------------------------------------------- */
 .folder-shell {
   position: relative;
@@ -275,7 +371,7 @@ em {
   position: absolute;
   z-index: 0;
   inset: 0;
-  background: var(--folder);
+  background: var(--card-grain), var(--folder);
   border-radius: 3px 3px 0 0;
   box-shadow: 0 -2px 10px rgb(0 0 0 / 18%);
   transition: box-shadow var(--peel-shadow) var(--ease-out-cubic);
@@ -285,11 +381,89 @@ em {
   position: absolute;
   z-index: 1;
   inset: 6px 7px 0;
-  background:
-    linear-gradient(90deg, rgb(0 0 0 / 2.5%) 1px, transparent 1px) 0 0 / 48px 48px,
-    var(--paper);
-  border-radius: 2px 2px 0 0;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 14%);
+  background: var(--sheet);
+  /* Zero, not 2px. Paper is guillotined, and on a 6px sliver a 2px radius eats
+     a third of the top edge — which is the edge doing all the work below. */
+  border-radius: 0;
+  box-shadow:
+    /* The cut edge. */
+    inset 0 1px 0 rgb(var(--lit) / 88%),
+    inset 0 -1px 0 rgb(var(--ao) / 9%),
+    /* Contact, at zero blur. A sheet sits a tenth of a millimetre off the card
+       and has essentially no penumbra; the old `0 1px 3px` was a card's shadow
+       being spent on a sheet, and over 6px a 3px blur is fog. One soft layer
+       only, with negative spread so it never bleeds past the sheet's own width. */
+    0 1px 0 rgb(var(--ao) / 26%),
+    0 2px 3px -1px rgb(var(--ao) / 16%);
+  translate: 0 calc(var(--peek, 0) * var(--peek-sheet) * -1);
+  /* Slower than the cover and behind it, so the sheet is still rising after the
+     hand has stopped. Paper does not move because you moved it. */
+  transition: translate calc(var(--peel) * 1.7) var(--ease-out-cubic) 60ms;
+}
+
+/* ---------------------------------------------------------------------------
+   The contents. Two sheets poking out past the short front panel, neither
+   squared to the folder nor to each other — the single loudest tell that a
+   folder is a folder and not a coloured rectangle, and free: nobody has to be
+   able to read them, only to see that there is something in there.
+
+   Their geometry is six custom properties set per folder in App.tsx and hashed
+   off its index, so the same folder always has the same paper in it.
+   ------------------------------------------------------------------------- */
+.folder-leaves {
+  /* How far the sheets in this particular folder travel, as a multiple of
+     --peek-leaf. The one at the foot of a case page is a single object with the
+     whole width of the desk to itself, so it can afford a bigger move than one
+     jacket in a pile of eight. */
+  --leaf-gain: 1;
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 auto;
+  height: var(--front-drop);
+  pointer-events: none;
+}
+
+.folder-leaves::before,
+.folder-leaves::after {
+  position: absolute;
+  background: var(--sheet-a);
+  border-radius: 0;
+  /* Its own cut edge, and a hard line of occlusion in the crevice behind it.
+     Zero blur on both: at four pixels tall, anything with a radius smears
+     across half the element and the sheet turns to haze. */
+  box-shadow:
+    inset 0 1px 0 rgb(var(--lit) / 80%),
+    0 -1px 0 rgb(var(--ao) / 22%);
+  content: '';
+}
+
+/* The two sheets do not come up together. Same push, different amounts and
+   different starts — the whole point of there being two of them is that a
+   folder's contents are a loose stack and not a laminate. */
+.folder-leaves::before {
+  top: calc(var(--front-drop) - var(--leaf-a-h, 6px));
+  left: var(--leaf-a-x, 20%);
+  width: var(--leaf-a-w, 34%);
+  height: var(--leaf-a-h, 6px);
+  translate: 0 calc(var(--peek, 0) * var(--peek-leaf) * var(--leaf-gain) * -1);
+  transition: translate calc(var(--peel) * 1.9) var(--ease-out-cubic) 75ms;
+}
+
+/* One of the two went in crooked. Both would read as a pattern. */
+.folder-leaves::after {
+  top: calc(var(--front-drop) - var(--leaf-b-h, 4px));
+  left: var(--leaf-b-x, 56%);
+  width: var(--leaf-b-w, 22%);
+  height: var(--leaf-b-h, 4px);
+  transform: rotate(-.4deg);
+  transform-origin: left bottom;
+  /* Deeper in, so less light reaches its edge and it is a shade darker. */
+  background: var(--sheet-b);
+  box-shadow:
+    inset 0 1px 0 rgb(var(--lit) / 65%),
+    0 -1px 0 rgb(var(--ao) / 26%);
+  translate: 0 calc(var(--peek, 0) * var(--peek-leaf) * var(--leaf-gain) * -.6);
+  transition: translate calc(var(--peel) * 1.5) var(--ease-out-cubic) 40ms;
 }
 
 .folder-cast {
@@ -309,35 +483,86 @@ em {
   transition: opacity var(--peel-shadow) var(--ease-out-cubic);
 }
 
+/* Cut short at the top by --front-drop, the way the front panel of a real
+   folder is, so the back panel and the paper show above it. */
 .folder-cover {
   position: absolute;
-  z-index: 3;
-  inset: 0;
-  transform: rotateY(0deg);
+  z-index: 4;
+  inset: var(--front-drop) 0 0;
+  /* The mouth opening. A standalone translate rather than a term in the
+     transform below, because the transform is the swing and it is measured from
+     the spine — folding the drop into it would tilt the drop by the angle.
+
+     It runs the cover's bottom edge past the foot of the stack, where
+     .home-route's overflow clips it. Nothing grows; check it before touching
+     that overflow. */
+  translate: 0 calc(var(--peek, 0) * var(--peek-mouth));
+  transform:
+    translate3d(calc(var(--peek, 0) * var(--peek-slide) * -1), 0, 0)
+    rotateY(calc(var(--peek, 0) * var(--peek-swing) * -1));
   transform-origin: left center;
   transform-style: preserve-3d;
   will-change: transform;
-  transition: transform var(--peel) var(--ease-out-cubic);
+  transition:
+    transform var(--peel) var(--ease-out-cubic),
+    translate var(--peel) var(--ease-out-cubic);
 }
 
 .folder-cover-face {
   position: absolute;
   inset: 0;
   color: var(--dark-ink);
-  background: var(--folder);
+  background: var(--card-grain), var(--folder);
   border-radius: 3px 3px 0 0;
   backface-visibility: hidden;
   transition: box-shadow var(--peel-shadow) var(--ease-out-cubic);
 }
 
-/* The fold that makes it read as a panel and not a rectangle of paint. */
+/* The spine. A manila folder is scored two or three times where it folds, so
+   it can grow as it fills, and that ladder of creases is the most recognisable
+   thing on the object — a soft gradient in its place is a good part of why
+   this read as a rectangle of paint. Every crease is a dark pixel and a light
+   one, because that is what a fold in card does with a single light source. */
 .folder-cover-front::before {
   position: absolute;
   inset: 0 auto 0 0;
-  width: 64px;
+  width: 72px;
   pointer-events: none;
-  background: linear-gradient(90deg, rgb(0 0 0 / 15%), rgb(0 0 0 / 0%));
+  background:
+    var(--card-spine),
+    linear-gradient(90deg, rgb(0 0 0 / 16%), rgb(0 0 0 / 0%));
   border-radius: 3px 0 0 0;
+  content: '';
+}
+
+/* The card has a thickness. Two faces back to back are exactly zero pixels wide
+   seen edge-on, so at 90° the entire front panel blinks out of existence — one
+   frame in the swing that says plane rather than card. This is the cut edge,
+   standing at right angles to both faces: invisible while the cover lies shut,
+   at its widest at the moment the faces vanish. Raw fibre, so it is lighter
+   than either face — a folder's cut edge is the one part of it that was never
+   dyed.
+
+   It rides inside the cover's own preserve-3d, which is the only reason a flat
+   element can stand up perpendicular to the two it sits between. */
+.folder-cover-edge {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 3px;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--folder) 84%, #fff 16%);
+  transform: rotateY(90deg);
+  transform-origin: right center;
+}
+
+/* Where a thumb goes in. The top edge of the front panel is the only part of a
+   folder anybody ever touches, and on a used one it is dirtier than the rest. */
+.folder-cover-front::after {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 24px;
+  pointer-events: none;
+  background: linear-gradient(rgb(58 44 24 / 11%), rgb(58 44 24 / 0%));
   content: '';
 }
 
@@ -379,32 +604,80 @@ em {
   content: '';
 }
 
+/* ---------------------------------------------------------------------------
+   The tab. Fifth-cut: the die puts it at one of five positions across the top
+   edge, each exactly one fifth of the width and butted against its neighbours,
+   and a box of folders repeats every five. What was here gave every folder a
+   lane of its own — eight tabs marching across in one unbroken diagonal at
+   134px a step. An arithmetic progression is the one thing a drawer of real
+   folders can never be, and it was the loudest thing on the page.
+
+   The 31px radius went with it. That was a pill; a die-cut tab has square
+   corners with the smallest break on them the knife can leave.
+   ------------------------------------------------------------------------- */
+/* The cut, on the folder rather than on the tab: the hit area over the tab is
+   cut to the same place from the same two numbers, and the two must never
+   drift. Declared here and not at :root because --tab-cut is a property of the
+   folder, and a var() in a :root declaration would resolve against :root — where
+   there is no folder — and inherit the fallback down to every one of them. */
+.folder-group,
+.case-folder,
+.travelling-folder,
+.next-project {
+  /* Shaded by however deep in the pile this folder is — see --shade in
+     App.tsx. Declared here and not at :root because a var() inside a :root
+     declaration resolves against :root, where there is no folder and no pile,
+     and would inherit the fallback down to every one of them. */
+  --sheet: color-mix(in srgb, var(--paper), rgb(var(--ao)) calc(var(--shade, 0) * 18%));
+  --sheet-a: color-mix(in srgb, var(--paper-leaf), rgb(var(--ao)) calc(var(--shade, 0) * 18%));
+  --sheet-b: color-mix(in srgb, var(--paper-leaf-2), rgb(var(--ao)) calc(var(--shade, 0) * 18%));
+  --cuts: 5;
+  --tab-lane: var(--tab-cut, 0);
+  /* Up here and not on the tab because the whole profile is a function of it —
+     the flank angle is fixed, so the inset is height times a constant — and the
+     hit area over the tab has to be cut to the same number. */
+  --tab-h: 49px;
+}
+
 .folder-tab {
-  --tab-base: clamp(16px, 3vw, 56px);
-  --tab-w: clamp(150px, 17vw, 280px);
-  --tab-lane: var(--tab-i, 0);
-  --tab-lanes: calc(var(--folder-count, 8) - 1);
   position: absolute;
-  z-index: 4;
+  /* Above the cast and below the cover. The cast is a 170px-blurred slab tuned
+     for the folder's body, not a shadow map: over the tab it would wash 43px of
+     card that the cover is already covering by geometry, and double up the one
+     effect this whole rearrangement exists to produce. */
+  z-index: 3;
   /* Buried 6px into its own body. Same colour, so it costs nothing visually,
      and no rounding at any zoom level can ever open a seam between the tab and
      the folder it belongs to. */
   bottom: calc(100% - 6px);
-  /* Every jacket sits at its own lane, so the whole drawer is legible at a
-     glance. Tabs stacked at one x would just hide behind each other. */
-  left: calc(
-    var(--tab-base) +
-    var(--tab-lane) * (100% - var(--tab-base) * 2 - var(--tab-w)) / var(--tab-lanes)
-  );
+  left: calc(var(--tab-lane, 0) * 100% / var(--cuts));
   display: flex;
-  width: var(--tab-w);
-  height: 49px;
+  width: calc(100% / var(--cuts));
+  height: var(--tab-h);
   align-items: center;
   overflow: hidden;
-  padding: 3px clamp(14px, 1.6vw, 26px) 0;
+  /* The text has to clear the flank, which eats .45 of the height per side. */
+  padding: 3px max(calc(var(--tab-h) * .5), clamp(14px, 1.6vw, 26px)) 0;
   color: var(--dark-ink);
-  background: var(--folder);
-  border-radius: 31px 31px 0 0;
+  background: var(--card-grain), var(--folder);
+  /* The shoulder. Traced off a photograph of a real Leitz folder: the flanks
+     are a straight chamfer at 30° from vertical running the FULL height of the
+     tab, and the top corners carry about a millimetre of radius — which at this
+     scale is 4px, exactly what was already on it.
+
+     So the thing that was missing was never the rounding. 4px on 49px is 0.08
+     of the height and that IS the real number; going rounder walks toward a
+     pill, which is the opposite of a folder. What was missing was the taper: a
+     die-cut tab is a trapezoid, and 4px on a rectangle is still a rectangle.
+
+     rx .55 / ry .72 of the height is that chamfer drawn as an ellipse — a big
+     soft shoulder that is unmistakably cut rather than stamped. The bottom
+     corners stay hard square, and that is not a detail: square bottoms are what
+     separate a folder tab from a browser tab, whose defining cue is the concave
+     ear where it merges into the strip below. */
+  border-radius:
+    calc(var(--tab-h) * .55) calc(var(--tab-h) * .55) 0 0 /
+    calc(var(--tab-h) * .72) calc(var(--tab-h) * .72) 0 0;
   font-family: Georgia, "Times New Roman", serif;
   font-size: clamp(20px, 1.9vw, 30px);
   letter-spacing: -.035em;
@@ -414,6 +687,44 @@ em {
   white-space: nowrap;
   transform-origin: center bottom;
   transition: box-shadow var(--peel-shadow) var(--ease-out-cubic);
+}
+
+/* And where a browser can draw a straight-sided corner, it stops being an
+   approximation: corner-shape: bevel IS the measured 30° chamfer, .577 being
+   tan(30°). It is inert without a border-radius to shape, so there is no
+   fallback to write — engines that do not have it keep the ellipse above, which
+   reads as the same object with a softer shoulder. box-shadow follows the
+   bevel, overflow clips to it, and it is not on the list of properties that
+   flatten a preserve-3d scene, so the cover still passes in front of the tab. */
+@supports (corner-shape: bevel) {
+  /* The highlight is a separate box, so it has to be cut by the same die or it
+     traces an ellipse inside a trapezoid. */
+  .folder-tab::before,
+  .next-tab::before {
+    corner-shape: inherit;
+  }
+
+  .next-tab,
+  .folder-tab {
+    corner-shape: bevel;
+    border-radius:
+      calc(var(--tab-h) * .577) calc(var(--tab-h) * .577) 0 0 /
+      var(--tab-h) var(--tab-h) 0 0;
+  }
+}
+
+/* The cut edge of the card, catching the same light its face does. A shaped box
+   with an inset shadow rather than a 1px strip across the top: now that the tab
+   has flanks, the light has to run down them too — a lit top edge between two
+   dark diagonals reads as a sticker on a shape, not as the shape's own edge. */
+.folder-tab::before,
+.next-tab::before {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 26%);
+  content: '';
 }
 
 .folder-index {
@@ -465,7 +776,16 @@ em {
   min-height: 150px;
   overflow: visible;
   color: var(--dark-ink);
-  transform: translate3d(0, 0, 0);
+  /* Where this one landed. A standalone `translate` and not a term in the
+     transform below: that transform is the hover lift and the exit and it
+     animates, this does not — it is how the folder is lying, and it lies that
+     way the whole time. The rotation is not here; see the shell. */
+  translate: var(--jx, 0) var(--jy, 0);
+  /* The lift, driven off the same switch as everything inside it. It stays a
+     transform and not part of the translate above so the exit rules — which
+     replace the transform outright — still win without having to know about
+     the crookedness. */
+  transform: translate3d(0, calc(var(--peek, 0) * var(--peek-lift) * -1), 0);
   transition: transform var(--peel) var(--ease-out-cubic);
 }
 
@@ -474,16 +794,46 @@ em {
    drop-shadow does, not what height does. Both offsets stay negative: a
    downward one puts a second light source on the folder, and that is what made
    the jacket read as a different colour from its own tab. */
+/* Carrying more than it used to. The old pile separated its folders by paint —
+   a perfectly even eight-step ramp from #efebe4 to #7b7a77, twice the range
+   stacking could ever account for and legible as a gradient rather than as
+   card. That range is halved now and its steps are uneven, so the depth has to
+   come from where depth comes from: one folder occluding the next. */
 .folder-group .folder-back,
 .folder-group .folder-tab {
   box-shadow:
-    0 -1px 2px rgb(0 0 0 / 30%),
-    0 -3px 12px rgb(0 0 0 / 12%);
+    0 -1px 2px rgb(0 0 0 / 38%),
+    0 -5px 15px rgb(0 0 0 / 16%);
 }
 
 .folder-group .folder-shell {
   position: absolute;
   inset: 0;
+  /* Out of square, on the shell and not on the group. The throw measures the
+     group's rect and flies a copy from it: a rotation up there would inflate
+     that rect by the folder's width times the sine of the angle, and hand the
+     copy seven pixels of nothing as though it were size. Down here the group's
+     box stays honest and the card still lies crooked.
+
+     Pivoted at the top edge, because the group runs all the way to the bottom
+     of the stack and only its top 60px is ever visible — about its own centre
+     the same angle would swing the part you can see by wildly different
+     amounts on the first folder and the last. */
+  rotate: var(--jr, 0deg);
+  transform-origin: 50% 0;
+  /* One camera for the whole pile, and it has to be above the folders. Left at
+     its default the vanishing point is 50% of each shell's own height — and the
+     shells run to the foot of the stack, so the first folder is 570px tall and
+     the last is 150px, and every one of them was lifting its cover toward a
+     different point.
+
+     Above the top edge, not inside the folder: with the point below, the lifted
+     free edge magnifies UPWARD and eats the gap it just opened — the mouth came
+     out 23px at the hinge and 10px at the free edge, which is backwards for a
+     cover on a hinge. From up here it is 24px at the hinge and 38px at the free
+     edge, and it widens the way a thing on a hinge widens. Which is also where
+     your eye actually is: above a desk, looking down at it. */
+  perspective-origin: 50% -70px;
 }
 
 .folder-link {
@@ -494,6 +844,19 @@ em {
   color: inherit;
   text-decoration: none;
   outline: none;
+}
+
+/* The tab moved inside the shell so the cover could pass in front of it, which
+   took it out of the link. This gives it back — the tab's own rectangle and
+   not a pixel more. Extending the link's top edge instead would have swallowed
+   49px of the folder above, which is most of the 60px of it you can see. */
+.folder-link::before {
+  position: absolute;
+  bottom: 100%;
+  left: calc(var(--tab-lane, 0) * 100% / var(--cuts));
+  width: calc(100% / var(--cuts));
+  height: calc(var(--tab-h) - 6px);
+  content: '';
 }
 
 .folder-link:focus-visible {
@@ -507,38 +870,32 @@ em {
     text-decoration-color: #aaa;
   }
 
-  /* Slip a finger under the cover: it slides off the pile and lifts on its
-     spine, so you can see there is paper in there. */
-  /* The cover swings off its spine far enough to read as opening. The old
-     version nudged the jacket up the pile instead, which looked like the stack
-     moving rather than the folder unlatching. */
-  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:hover) .folder-cover,
-  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:focus-visible) .folder-cover {
-    transform: translate3d(-7px, 0, 0) rotateY(-15deg);
-  }
+  /* Slip a finger under the cover. One line, because every moving part of the
+     gesture is reading --peek from here: the jacket comes up off the pile, the
+     cover breaks off its spine and slides left, its top edge drops away, and
+     the two sheets inside relax up into the gap that opens. See the --peek-*
+     tokens at the top of this file for the amounts.
 
-  /* No wash on hover. This gradient is painted across the folder box and the tab
-     sits outside that box, so it can only ever darken one of the two -- which is
-     the one thing the folder and its tab must never do. The depth now comes
-     entirely from the lift and from the shadow both of them throw, which is
-     identical on both by construction rather than by matching numbers. */
-
-  /* The tab and the body are the same piece of card, so nothing moves relative
-     to anything else: the whole jacket comes up off the pile. Lifting the tab
-     alone made it read as a separate thing sitting on top of the folder. */
+     No wash on hover, ever. A gradient would be painted across the folder box
+     and the tab sits outside that box, so it could only ever darken one of the
+     two — which is the one thing a folder and its own tab must never do. The
+     depth is the lift and the shadow both of them throw, identical on both by
+     construction rather than by matching numbers. */
   .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:hover),
   .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:focus-visible) {
-    transform: translate3d(0, -6px, 0);
+    --peek: 1;
   }
 
   /* One object, one shadow: the tab gets exactly what the body gets, thrown
      upwards onto the jacket behind. Any downward offset would put the tab
      above its own folder, which is the one thing it must never look like. */
   .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:hover) .folder-tab,
-  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:focus-visible) .folder-tab {
+  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:focus-visible) .folder-tab,
+  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:hover) .folder-back,
+  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:focus-visible) .folder-back {
     box-shadow:
-      0 -1px 3px rgb(0 0 0 / 11%),
-      0 -16px 38px rgb(0 0 0 / 26%);
+      0 -1px 3px rgb(0 0 0 / 10%),
+      0 -24px 50px rgb(0 0 0 / 30%);
   }
 
   /* The lifted edge has to throw a shadow, or the gap reads as misalignment --
@@ -547,18 +904,11 @@ em {
      made the folder read as a different colour from its own tab. */
   .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:hover) .folder-cover-front,
   .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:focus-visible) .folder-cover-front {
-    box-shadow: 20px -4px 34px rgb(0 0 0 / 24%);
-  }
-
-  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:hover) .folder-back,
-  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:focus-visible) .folder-back {
-    box-shadow:
-      0 -1px 3px rgb(0 0 0 / 11%),
-      0 -16px 38px rgb(0 0 0 / 26%);
+    box-shadow: 26px -6px 46px rgb(0 0 0 / 30%);
   }
 
   .folder-group:has(.folder-link:hover) .folder-index span {
-    transform: translate(2px, -2px);
+    transform: translate(3px, -3px);
   }
 
   /* Press pushes the folio back down onto the table. */
@@ -566,8 +916,16 @@ em {
     box-shadow: 0 10px 26px rgb(0 0 0 / 14%);
   }
 
-  .folder-group:has(.folder-link:active) .folder-cover {
-    transform: translate3d(-2px, 0, 0) rotateY(-5deg);
+  /* A press is the same gesture at a quarter of the amplitude — one number, not
+     a second smaller copy of all six moves. It has to carry the full hover
+     prefix or it loses the specificity fight with the rule that set --peek to 1,
+     and it has to come after it. */
+  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:active) {
+    --peek: .26;
+  }
+
+  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:active) .folder-cover,
+  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:active) {
     transition-duration: 150ms;
   }
 }
@@ -626,6 +984,12 @@ em {
 .travelling-folder .folder-shell {
   position: absolute;
   inset: 0;
+  /* It leaves the pile lying as crooked as it was and squares up on the way
+     across — which is what a hand does with a folder it has just pulled out of
+     one. --jr is the source folder's own angle while the copy is still on the
+     pile and 0deg from the frame it is thrown; see TravellingFolder. */
+  rotate: var(--jr, 0deg);
+  transform-origin: 50% 0;
 }
 
 .travelling-folder[data-phase='opening'] {
@@ -633,6 +997,10 @@ em {
     transform var(--travel) var(--ease-travel),
     width var(--travel) var(--ease-skid),
     height var(--travel) var(--ease-skid);
+}
+
+.travelling-folder[data-phase='opening'] .folder-shell {
+  transition: rotate var(--travel) var(--ease-travel);
 }
 
 /* Airborne while it travels, then the shadow slams shut. It lands at 55% of the
@@ -900,17 +1268,36 @@ em {
   padding: clamp(30px, 6vw, 96px);
   overflow: hidden;
   color: #191919;
+  /* One raking highlight down the top of the sheet and nothing else. It is a
+     single pass over the element — no background-size, so it cannot tile, and
+     the moment a background here repeats it becomes a texture.
+
+     What was here WAS one: a 1px hairline every 48px, faint columnar ruling. It
+     bought ΔL* 0.6, which is nothing, and it was the only periodic pattern in
+     the stylesheet. 177deg and not 180 so the light is very slightly off-axis,
+     the way side light is; stops in px and not %, because this sheet is 2300px
+     tall and 18% of that is a 400px glow rather than a lit edge. */
   background:
-    linear-gradient(90deg, rgb(0 0 0 / 2.5%) 1px, transparent 1px) 0 0 / 48px 48px,
-    var(--paper);
+    linear-gradient(177deg, rgb(var(--lit) / 42%) 0, rgb(var(--lit) / 0%) 240px),
+    var(--sheet);
   border-radius: 2px 2px 0 0;
+  /* It is lying in the folder, not on the desk — 7px of card either side — so
+     what it shadows is card, and the shadow is warm. */
+  box-shadow:
+    inset 0 1px 0 rgb(var(--lit) / 92%),
+    0 1px 0 rgb(var(--ao) / 30%),
+    0 4px 10px -3px rgb(var(--ao) / 22%);
 }
 
+/* A symmetric vignette reads as a lens, not as a lit sheet: heavier at the foot,
+   where the light has furthest to reach. */
 .paper-sheet::after {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  box-shadow: inset 0 0 80px rgb(45 38 28 / 7%);
+  box-shadow:
+    inset 0 0 120px rgb(var(--ao) / 5%),
+    inset 0 -80px 80px -80px rgb(var(--ao) / 6%);
   content: '';
 }
 
@@ -1228,24 +1615,65 @@ em {
 }
 
 /* The next folder, waiting its turn on the same desk. */
+/* This is the back panel of the folder — the front one is ::before, cut short
+   at the top by the same --front-drop the pile uses, so the same strip of back
+   card and paper edge shows above it. It reads as a whole object now instead of
+   a bar, and it answers the pointer with the pile's own gesture: the same
+   --peek switch drives the lift here and the sheets inside it. */
 .next-project {
   position: relative;
   height: 230px;
   margin: 180px 0 0;
   color: var(--dark-ink);
-  background: var(--folder);
+  background: var(--card-grain), var(--folder);
   border: 0;
   border-radius: 3px 3px 0 0;
   box-shadow: 0 -2px 10px rgb(0 0 0 / 22%);
-  transform: translate3d(0, 0, 0);
+  /* 1.4x the pile's lift: this is one object with the whole desk to itself, and
+     the same 12px that reads as a folder coming out of a stack of eight barely
+     registers on something 230px tall. */
+  transform: translate3d(0, calc(var(--peek, 0) * var(--peek-lift) * -1.4), 0);
   transform-origin: center bottom;
   transition:
     transform 480ms var(--ease-out-cubic),
     box-shadow 480ms var(--ease-out-cubic);
 }
 
+/* The front panel. */
+.next-project::before {
+  position: absolute;
+  z-index: 2;
+  inset: var(--front-drop) 0 0;
+  pointer-events: none;
+  background: var(--card-grain), var(--folder);
+  border-radius: 3px 3px 0 0;
+  content: '';
+}
+
+/* Its spine and its thumbed top edge, in one box so the front panel stays a
+   single element. Painted over ::before by document order, under the text by
+   z-index — a crease is in the card, not on top of what is printed on it. */
+.next-project::after {
+  position: absolute;
+  z-index: 2;
+  inset: var(--front-drop) 0 0;
+  pointer-events: none;
+  background:
+    var(--card-spine) 0 0 / 72px 100% no-repeat,
+    linear-gradient(90deg, rgb(0 0 0 / 16%), rgb(0 0 0 / 0%)) 0 0 / 72px 100% no-repeat,
+    linear-gradient(rgb(58 44 24 / 11%), rgb(58 44 24 / 0%)) 0 0 / 100% 24px no-repeat;
+  content: '';
+}
+
+/* Nothing on this one opens, so the sheets carry the whole gesture and can
+   afford a much bigger move than one jacket in a pile. */
+.next-project .folder-leaves {
+  --leaf-gain: 1.8;
+}
+
 .next-project a {
   position: absolute;
+  z-index: 3;
   inset: 0;
   display: flex;
   align-items: flex-start;
@@ -1259,10 +1687,14 @@ em {
   bottom: 100%;
   left: clamp(20px, 4.5vw, 72px);
   width: clamp(210px, 24vw, 330px);
-  height: 48px;
-  padding: 15px 28px 0;
-  background: var(--folder);
-  border-radius: 30px 30px 0 0;
+  --tab-h: 48px;
+  height: var(--tab-h);
+  padding: 15px max(calc(var(--tab-h) * .5), 28px) 0;
+  background: var(--card-grain), var(--folder);
+  /* Same die as the pile, same 30° flank. */
+  border-radius:
+    calc(var(--tab-h) * .55) calc(var(--tab-h) * .55) 0 0 /
+    calc(var(--tab-h) * .72) calc(var(--tab-h) * .72) 0 0;
   font-family: "IBM Plex Mono", Consolas, monospace;
   font-size: 10px;
   letter-spacing: .075em;
@@ -1283,6 +1715,13 @@ em {
   text-transform: uppercase;
 }
 
+/* The same arrow on the same clock as the one in the pile. */
+.next-index span {
+  display: inline-block;
+  margin-left: 6px;
+  transition: transform 180ms ease;
+}
+
 @media (hover: hover) and (pointer: fine) {
   .case-subheader a:hover {
     color: var(--ink);
@@ -1296,13 +1735,21 @@ em {
     transform: translateX(3px);
   }
 
-  .next-project:hover {
-    box-shadow: 0 -16px 40px rgb(0 0 0 / 34%);
-    transform: translate3d(0, -10px, 0);
+  .next-project:hover,
+  .next-project:has(a:focus-visible) {
+    --peek: 1;
+    box-shadow:
+      0 -1px 3px rgb(0 0 0 / 12%),
+      0 -26px 54px rgb(0 0 0 / 34%);
+  }
+
+  .next-project:hover .next-index span,
+  .next-project:has(a:focus-visible) .next-index span {
+    transform: translate(3px, -3px);
   }
 
   .next-project:active {
-    transform: translate3d(0, -3px, 0);
+    --peek: .24;
     transition-duration: 150ms;
   }
 }
@@ -1311,6 +1758,13 @@ em {
   :root {
     --folder-step: 54px;
     --flap: 64px;
+    /* The front panel is cut proportionally shorter on a narrower folder, and
+       the paper's own inset drops to 5px with it. */
+    --front-drop: 10px;
+    /* A phone-width pile is a third the width, so the same absolute slip reads
+       three times as crooked. */
+    --slip: 3px;
+    --skew: .24deg;
   }
 
   /* Only the number survives the narrow flap; the label would wrap to shreds. */
@@ -1344,15 +1798,26 @@ em {
     width: calc(100% - 24px);
   }
 
-  /* Eight lanes will not fit across a phone, so the tabs repeat over three
-     positions instead — which is what a real drawer of third-cut folders does. */
+  /* Five cuts will not fit across a phone. Half-cut there: left, right, left —
+     which is a folder you can also buy, and still repeats. */
+  .folder-group,
+  .case-folder,
+  .travelling-folder {
+    --cuts: 2;
+    --tab-lane: var(--tab-cut-narrow, 0);
+  }
+
+  /* Same die, smaller card. The flank angle is fixed, so dropping the height is
+     the whole change — the profile is identical, only the flat top shortens,
+     which is exactly how a real 1/5-cut and 1/3-cut differ. */
+  .folder-group,
+  .case-folder,
+  .travelling-folder {
+    --tab-h: 45px;
+  }
+
   .folder-tab {
-    --tab-base: 12px;
-    --tab-w: min(44vw, 190px);
-    --tab-lane: var(--tab-slot, 0);
-    --tab-lanes: 2;
-    height: 45px;
-    padding-inline: clamp(10px, 3vw, 18px);
+    padding-inline: max(calc(var(--tab-h) * .5), clamp(10px, 3vw, 18px));
     font-size: 20px;
   }
 
@@ -1499,6 +1964,18 @@ em {
     --peel: 200ms;
     --peel-shadow: 260ms;
     --reveal: 200ms;
+
+    /* The peek keeps its shape and loses its travel: the jacket stops jumping
+       up the pile, and the cover still opens so the folder still answers when
+       you point at it. Through the tokens, because what used to be here was
+       `transform: none` on the hovered group — which only ever reached the
+       lift, and the peek has five more moving parts now. */
+    --peek-lift: 0px;
+    --peek-swing: 12deg;
+    --peek-slide: 5px;
+    --peek-mouth: 4px;
+    --peek-leaf: 3px;
+    --peek-sheet: 2px;
   }
 
   *,
@@ -1507,12 +1984,6 @@ em {
     animation-duration: 1ms !important;
     animation-delay: 0ms !important;
     scroll-behavior: auto !important;
-  }
-
-  /* The lift and the peel are travel; the shadow under them is not. */
-  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:hover),
-  .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:focus-visible) {
-    transform: none;
   }
 
   /* Held over the page it is replacing and dissolved, instead of the viewport

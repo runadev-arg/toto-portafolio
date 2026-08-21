@@ -47,7 +47,7 @@ const projects: Project[] = [
       'Runa organiza contexto, decisiones y entregables sin convertir el trabajo en administración del trabajo. Menos ceremonia, más cosas terminadas.',
     role: 'Producto, diseño y desarrollo',
     stack: 'TypeScript, React, automatización',
-    color: '#efebe4',
+    color: '#eee3cf',
     context:
       'Los proyectos complejos suelen perder energía entre documentos dispersos, decisiones sin dueño y tareas que nacen antes de entender el problema.',
     problem:
@@ -72,7 +72,7 @@ const projects: Project[] = [
       'Atlas junta el conocimiento que vive en cabezas, chats y archivos sueltos, y lo deja consultable sin obligar a nadie a mantener una wiki.',
     role: 'Investigación, modelo y diseño',
     stack: 'Grafos, búsqueda, TypeScript',
-    color: '#ddd8cf',
+    color: '#ebdbc2',
     context:
       'Cada equipo acumula acuerdos, atajos y advertencias que sólo existen en la memoria de quien estuvo ahí cuando pasó.',
     problem:
@@ -97,7 +97,7 @@ const projects: Project[] = [
       'Un tablero silencioso que mueve cada asunto hacia la persona —o sistema— que mejor puede resolverlo y conserva la historia sin llenar todo de ruido.',
     role: 'Dirección de producto e interfaz',
     stack: 'React, eventos, agentes',
-    color: '#cbc7bf',
+    color: '#e1d5c0',
     context:
       'Cuando varias personas y agentes trabajan a la vez, el verdadero cuello de botella deja de ser la ejecución y pasa a ser la coordinación.',
     problem:
@@ -122,7 +122,7 @@ const projects: Project[] = [
       'Un cajón para prototipos, animaciones y obsesiones visuales. Algunas ideas se convierten en productos; otras quedan ahí haciendo compañía.',
     role: 'Diseño y código creativo',
     stack: 'CSS, Canvas, Web APIs',
-    color: '#bab6ad',
+    color: '#decdb1',
     context:
       'Las ideas visuales pequeñas suelen desaparecer dentro de proyectos grandes antes de que puedan demostrar si tienen algo interesante.',
     problem:
@@ -147,7 +147,7 @@ const projects: Project[] = [
       'Vera busca el punto débil de un texto: el salto lógico, el dato sin fuente, la frase que suena bien y no dice nada.',
     role: 'Concepto, prompts y producto',
     stack: 'LLM, evaluación, React',
-    color: '#a9a69f',
+    color: '#d3c5b0',
     context:
       'Escribir solo tiene un problema silencioso: no hay nadie que te marque el lugar donde el argumento se cae.',
     problem:
@@ -172,7 +172,7 @@ const projects: Project[] = [
       'Una pregunta por semana, treinta segundos, y una devolución que el equipo puede ver. Si deja de servir, se apaga solo.',
     role: 'Producto y diseño',
     stack: 'React, series temporales',
-    color: '#999790',
+    color: '#cfbda1',
     context:
       'Los problemas de equipo se ven tarde: cuando alguien renuncia ya llevaba meses avisando de maneras que nadie estaba mirando.',
     problem:
@@ -197,7 +197,7 @@ const projects: Project[] = [
       'Observa fuentes dispersas, elimina repetición y deja una señal breve cuando algo merece atención. El resto del tiempo, desaparece.',
     role: 'Concepto, UX y prototipo',
     stack: 'Feeds, clasificación, notificaciones',
-    color: '#8a8884',
+    color: '#c2b59f',
     context:
       'La información operativa estaba repartida entre fuentes con ritmos distintos y obligaba a revisar paneles incluso cuando nada había cambiado.',
     problem:
@@ -222,7 +222,7 @@ const projects: Project[] = [
       'Todo control se esconde apenas empezás. Volvés a verlos cuando parás, y no antes. El texto es lo único que queda en pantalla.',
     role: 'Diseño y desarrollo',
     stack: 'CSS, contenteditable, Web APIs',
-    color: '#7b7a77',
+    color: '#bdab8f',
     context:
       'Los editores modernos rodean el texto de barras, menús y contadores que compiten con la única cosa que importa.',
     problem:
@@ -306,23 +306,35 @@ type Opening = {
   phase: OpenPhase
 }
 
-type FolderStyle = CSSProperties & {
+/* What a folder is, as opposed to where it is lying. See folderVars(). */
+type FolderVars = {
   '--folder': string
-  '--folder-index': number
   '--folder-count': number
-  '--exit-delay': string
+  '--tab-cut': number
+  '--tab-cut-narrow': number
+  '--shade': number
+  '--leaf-a-x': string
+  '--leaf-a-w': string
+  '--leaf-a-h': string
+  '--leaf-b-x': string
+  '--leaf-b-w': string
+  '--leaf-b-h': string
 }
 
-type ColorStyle = CSSProperties & {
-  '--folder': string
-  '--folder-count': number
-}
+/* And where it is lying: its place in the pile, and how far off true it landed. */
+type FolderStyle = CSSProperties &
+  FolderVars & {
+    '--folder-index': number
+    '--exit-delay': string
+    '--jx': string
+    '--jy': string
+    '--jr': string
+  }
+
+type ColorStyle = CSSProperties & FolderVars
 type StepStyle = CSSProperties & { '--i': number }
 
-type OverlayStyle = CSSProperties & {
-  '--folder': string
-  '--folder-count': number
-}
+type OverlayStyle = CSSProperties & FolderVars & { '--jr': string }
 
 function routeFromLocation(): Route {
   const match = window.location.pathname.match(/^\/projects\/([^/]+)\/?$/)
@@ -523,8 +535,82 @@ function DecryptedText({ children }: { children: ReactNode }) {
   )
 }
 
+/*
+ * Folders are not made one per drawer. They are die-cut in positions — a
+ * fifth-cut folder has its tab at one of five places across the top edge, each
+ * exactly one fifth of the width, and a box of them repeats every five. What
+ * was here before gave every folder a lane of its own, so eight of them marched
+ * across in one unbroken diagonal at 134px a step: an arithmetic progression,
+ * which is the one thing a drawer of real folders can never be. The repeat is
+ * what makes it read as stock instead of as a chart.
+ *
+ * Nothing collides: the pile steps 60px a folder, so two folders sharing a cut
+ * are five steps — 300px — apart, and a tab is 44px tall.
+ */
+const TAB_CUTS = 5
+// Five cuts will not fit across a phone. Half-cut there: left, right, left.
+const TAB_CUTS_NARROW = 2
+
 function lane(project: Project) {
   return projects.findIndex((item) => item.id === project.id)
+}
+
+/*
+ * Nobody drops eight folders on a desk and gets eight parallel edges. Each one
+ * lands a few pixels off true, a fraction of a degree out of square, and sits a
+ * little high or low depending on how much paper is in it.
+ *
+ * Hashed off the index rather than Math.random: the pile has to be the same
+ * pile on every render. Random would reshuffle the desk under the pointer on
+ * any state change — and the pile re-renders on every navigation.
+ *
+ * splitmix32's finaliser, not the one-line sin(x) * 43758.5453 hash everybody
+ * reaches for first. That one was tried: with small integer inputs it barely
+ * avalanches, and it handed five of the eight folders the same rotation to
+ * within two hundredths of a degree — a pile that was disordered on paper and
+ * visibly parallel on screen, which is the exact failure being fixed here.
+ */
+function jitter(index: number, salt: number) {
+  let x = (index * 0x9e3779b9 + salt * 0x85ebca6b) >>> 0
+  x = Math.imul(x ^ (x >>> 16), 0x21f0aaad) >>> 0
+  x = Math.imul(x ^ (x >>> 15), 0x735a2d97) >>> 0
+  x = (x ^ (x >>> 15)) >>> 0
+  return (x / 4294967296) * 2 - 1
+}
+
+/*
+ * Everything about a folder that is a property of the folder rather than of
+ * where it happens to be sitting: its colour, its cut, and the two sheets
+ * poking out of it. All three components render the same object — the pile, the
+ * copy thrown across the desk, and the open file — and the throw is a handover
+ * between two of them, so any of these that disagreed would be a seam at the
+ * frame they swap.
+ */
+function folderVars(project: Project): ColorStyle {
+  const index = lane(project)
+  return {
+    '--folder': project.color,
+    '--folder-count': projects.length,
+    '--tab-cut': index % TAB_CUTS,
+    '--tab-cut-narrow': index % TAB_CUTS_NARROW,
+    /*
+     * How deep in the pile this folder sits, 0 at the top and 1 at the bottom.
+     * The card colours already carry the pile's shading — that is what the ramp
+     * IS — but --paper is one value for every folder, so without this the sheet
+     * in the bottom folder is as bright as the sheet in the top one. Past about
+     * 1.7x the luminance of the surface holding it, a patch stops reading as
+     * lit paper and starts reading as a light source; unshaded, the bottom four
+     * folders were at 1.71, 1.86, 2.07 and 2.32. One light over one pile.
+     */
+    '--shade': index / Math.max(1, projects.length - 1),
+    // Contents. Two sheets, neither squared to the folder nor to each other.
+    '--leaf-a-x': `${18 + jitter(index, 7) * 12}%`,
+    '--leaf-a-w': `${34 + jitter(index, 8) * 9}%`,
+    '--leaf-a-h': `${6 + jitter(index, 9) * 2}px`,
+    '--leaf-b-x': `${56 + jitter(index, 10) * 14}%`,
+    '--leaf-b-w': `${22 + jitter(index, 11) * 7}%`,
+    '--leaf-b-h': `${4 + jitter(index, 12) * 1.6}px`,
+  }
 }
 
 function rectData(rect: DOMRect): Rect {
@@ -643,20 +729,22 @@ function DeskItem({ className, children }: { className: string; children: ReactN
 }
 
 /*
- * The tab. Its lane is the project's own index, so the tabs step across the
- * top edge instead of hiding behind each other — you read the whole drawer at
- * a glance, which is the only reason a real folder has a tab at all.
+ * The tab, sitting at whichever of the five cuts this folder was made in — the
+ * position is `--tab-cut` on the folder, not on the tab, because the hit area
+ * over it has to be cut to the same place and the two must never drift.
+ *
+ * It lives inside the 3D shell rather than above it. That is the whole of the
+ * occlusion: the tab is riveted to the back panel, the cover swings in front of
+ * it, and once both are in the same 3D space the cover passes over the name for
+ * the middle third of the swing and hands it back — because the geometry says
+ * so, not because a rule was written for it. Above the shell, as it was, it
+ * floated over a cover that was measurably in front of it.
+ *
+ * The name is announced by the link's own label, so this is decoration.
  */
 function FolderTab({ project }: { project: Project }) {
-  const index = lane(project)
-  const style = {
-    '--tab-i': index,
-    // Narrow screens cannot fit eight lanes, so they repeat over three.
-    '--tab-slot': index % 3,
-  } as CSSProperties
-
   return (
-    <span className="folder-tab" style={style}>
+    <span className="folder-tab" aria-hidden="true">
       {project.title}
     </span>
   )
@@ -700,8 +788,7 @@ function TravellingFolder({ opening }: { opening: Opening }) {
 
   const closed = phase === 'closed'
   const style: OverlayStyle = {
-    '--folder': project.color,
-    '--folder-count': projects.length,
+    ...folderVars(project),
     top: target.top,
     left: target.left,
     width: closed ? source.width : target.width,
@@ -709,6 +796,15 @@ function TravellingFolder({ opening }: { opening: Opening }) {
     transform: closed
       ? `translate3d(${source.left - target.left}px, ${source.top - target.top}px, 0)`
       : 'translate3d(0, 0, 0)',
+    /*
+     * It leaves the pile as crooked as it was lying there and squares up on the
+     * way across, which is what a hand does with a folder it has just pulled
+     * out of one. The angle rides on the shell, not on this box: the trip is
+     * measured off the real folder's rect, and a rotation up here would inflate
+     * that rect by the width of the folder times the sine of the angle — seven
+     * pixels of nothing, handed to the copy as if it were size.
+     */
+    '--jr': closed ? `calc(${jitter(lane(project), 2)} * var(--skew))` : '0deg',
   }
 
   return (
@@ -718,10 +814,11 @@ function TravellingFolder({ opening }: { opening: Opening }) {
       style={style}
       aria-hidden="true"
     >
-      <FolderTab project={project} />
       <div className="folder-shell">
         <div className="folder-back" />
         <div className="folder-paper" />
+        <div className="folder-leaves" />
+        <FolderTab project={project} />
         <div className="folder-cast" />
         <div className="folder-cover">
           <div className="folder-cover-face folder-cover-front">
@@ -730,6 +827,7 @@ function TravellingFolder({ opening }: { opening: Opening }) {
             </span>
           </div>
           <FolderCoverBack project={project} />
+          <div className="folder-cover-edge" />
         </div>
       </div>
     </div>
@@ -757,10 +855,7 @@ function ProjectCase({
 }: ProjectCaseProps) {
   const projectIndex = projects.findIndex((item) => item.id === project.id)
   const nextProject = projects[(projectIndex + 1) % projects.length]
-  const style: ColorStyle = {
-    '--folder': project.color,
-    '--folder-count': projects.length,
-  }
+  const style = folderVars(project)
 
   return (
     <div
@@ -802,10 +897,11 @@ function ProjectCase({
             className="case-folder"
             aria-label={`Expediente ${project.title}`}
           >
-            <FolderTab project={project} />
             <div className="folder-shell">
               <div className="folder-back" />
               <div className="folder-paper" />
+              <div className="folder-leaves" />
+              <FolderTab project={project} />
               <div className="folder-cast" />
               {/*
                 This cover does the opening now, over the sheet below it. It ends
@@ -821,6 +917,7 @@ function ProjectCase({
                   </span>
                 </div>
                 <FolderCoverBack project={project} />
+                <div className="folder-cover-edge" />
               </div>
 
               <article className="paper-sheet">
@@ -919,12 +1016,16 @@ function ProjectCase({
           </div>
         </main>
 
-        <footer
-          className="next-project"
-          style={
-            { '--folder': nextProject.color, '--folder-count': projects.length } as ColorStyle
-          }
-        >
+        {/*
+          The next folder, still shut, standing at the foot of the desk. It gets
+          the whole of folderVars rather than just a colour: the same cut card,
+          the same grain, and its own two sheets poking out of it — so it is the
+          object you were just reading and not a coloured bar that happens to
+          share its palette. The front panel and the spine are pseudo-elements
+          on it; there is no shell here because nothing on this one ever opens.
+        */}
+        <footer className="next-project" style={folderVars(nextProject)}>
+          <div className="folder-leaves" aria-hidden="true" />
           <a
             href={`/projects/${nextProject.id}`}
             onClick={(event) => onNavigate(event, nextProject)}
@@ -932,7 +1033,9 @@ function ProjectCase({
           >
             <span className="next-tab">Siguiente expediente</span>
             <span className="next-title">{nextProject.title}</span>
-            <span className="next-index">{nextProject.number} ↗</span>
+            <span className="next-index">
+              {nextProject.number} <span aria-hidden="true">↗</span>
+            </span>
           </a>
         </footer>
       </div>
@@ -1400,10 +1503,15 @@ function App() {
                       .findIndex((item) => item.id === project.id)
                   : 0
                 const style: FolderStyle = {
-                  '--folder': project.color,
+                  ...folderVars(project),
                   '--folder-index': index,
-                  '--folder-count': projects.length,
                   '--exit-delay': `${Math.max(0, exitOrder) * OPEN.exitStagger}ms`,
+                  // How this one happens to be lying. Multipliers, not lengths:
+                  // the amplitudes are tokens in the CSS, so the whole pile can
+                  // be squared up or knocked further out of true from one place.
+                  '--jx': `calc(${jitter(index, 1)} * var(--slip))`,
+                  '--jy': `calc(${jitter(index, 3)} * var(--sit))`,
+                  '--jr': `calc(${jitter(index, 2)} * var(--skew))`,
                 }
 
                 return (
@@ -1417,6 +1525,8 @@ function App() {
                     <div className="folder-shell">
                       <div className="folder-back" />
                       <div className="folder-paper" />
+                      <div className="folder-leaves" />
+                      <FolderTab project={project} />
                       <div className="folder-cast" />
                       <div className="folder-cover">
                         <div className="folder-cover-face folder-cover-front">
@@ -1424,16 +1534,18 @@ function App() {
                             Proyecto {project.number} <span aria-hidden="true">↗</span>
                           </span>
                         </div>
+                        <div className="folder-cover-edge" />
                       </div>
                     </div>
+                    {/* The tab is out of the link now — it has to be inside the
+                        3D shell to be occluded by the cover — so the link grows
+                        a hit area over it instead. See .folder-link::before. */}
                     <a
                       className="folder-link"
                       href={`/projects/${project.id}`}
                       onClick={(event) => navigateToCase(event, project)}
                       aria-label={`Abrir proyecto ${project.title}`}
-                    >
-                      <FolderTab project={project} />
-                    </a>
+                    />
                   </article>
                 )
               })}
