@@ -1,0 +1,473 @@
+/* ===========================================================================
+   Prototype overlay. Loaded AFTER base.css (the verbatim production copy), so
+   every rule here either:
+     a) introduces an indirection that is a no-op in Baseline, or
+     b) is scoped to .proto-stage[data-variant="all"] and only fires there.
+
+   Nothing in src/ imports this file. Production is untouched.
+   =========================================================================== */
+
+/* ---------------------------------------------------------------------------
+   0. Indirection shims — ACTIVE IN BOTH ENTRIES, no-ops in Baseline.
+
+   Three production values are inlined constants that two of the six changes
+   need to move. Each is lifted into a token whose Baseline value computes to
+   exactly what production computes today, so Baseline stays byte-equivalent.
+   ------------------------------------------------------------------------- */
+.proto-stage {
+  /* Baseline: the shadow rides the same clock as the transform (production). */
+  --peel-shadow: var(--peel);
+  /* Baseline: the travelling folder rides --ease-throw (production). */
+  --ease-travel: var(--ease-throw);
+  /* Baseline: the headline waits for half the flip (production's literal .5). */
+  --flip-edge-on: .5;
+}
+
+/* production: .case-page[data-open='landed'] .case-line { animation-delay:
+   calc(var(--flip-delay) + var(--flip) * .5 + var(--i) * var(--line-stagger)) } */
+.proto-stage .case-page[data-open='landed'] .case-line {
+  animation-delay: calc(
+    var(--flip-delay) + var(--flip) * var(--flip-edge-on) + var(--i) * var(--line-stagger)
+  );
+}
+
+/* production: .travelling-folder[data-phase='opening'] rides --ease-throw.
+   Split out so the throw can change without dragging `fileRise` — which uses
+   the same token — along with it. */
+.proto-stage .travelling-folder[data-phase='opening'] {
+  transition:
+    transform var(--travel) var(--ease-travel),
+    width var(--travel) var(--ease-skid),
+    height var(--travel) var(--ease-skid);
+}
+
+/* production: these four ride --peel. Scoped to the pile so the travelling
+   folder's shadow slam (calc(var(--travel) * .55)) is left alone. */
+.proto-stage .folder-group .folder-back,
+.proto-stage .folder-group .folder-cover-face,
+.proto-stage .folder-group .folder-tab {
+  transition: box-shadow var(--peel-shadow) var(--ease-out-cubic);
+}
+
+.proto-stage .folder-group .folder-cast {
+  transition: opacity var(--peel-shadow) var(--ease-out-cubic);
+}
+
+/* ---------------------------------------------------------------------------
+   CHANGE 1 — Cover curve, un-inverted.
+
+   Production `cubic-bezier(.62, 0, .28, 1)` puts 60.8% of the rotation in the
+   first half of the clock: it does the hard 110 degrees fast and the easy 70
+   slow. A cover is lifted against gravity through the first 90, then falls.
+   `cubic-bezier(.5, 0, .82, .86)` puts 29.3% in the first half instead.
+
+   Paired change, not optional: edge-on moves from 46.2% of the flip to 65.6%.
+   Without moving the headline delay with it the reveal starts while the cover
+   is still sweeping across the words.
+   ------------------------------------------------------------------------- */
+.proto-stage[data-variant='all'] {
+  --ease-cover: cubic-bezier(.5, 0, .82, .86);
+  --flip-edge-on: .66;
+
+  /* -------------------------------------------------------------------------
+     CHANGE 2 — Throw curve and duration.
+
+     Production `cubic-bezier(.16, 1, .3, 1)` over 900ms is 97.2% done at
+     450ms; the last 5% of the distance eats 521ms of the 900. easeOutQuad at
+     700ms is 77.1% done at half the clock and spends 151ms on the last 5%.
+     ---------------------------------------------------------------------- */
+  --ease-travel: cubic-bezier(.25, .46, .45, .94);
+  --travel: 700ms;
+
+  /* -------------------------------------------------------------------------
+     CHANGE 3 — Hover speed.
+
+     420ms on the most-repeated gesture on the site. The transform drops to
+     220ms so it tracks the pointer; the shadows keep a longer clock so they
+     lag the card instead of moving locked to it.
+     ---------------------------------------------------------------------- */
+  --peel: 220ms;
+  --peel-shadow: 380ms;
+}
+
+/* ---------------------------------------------------------------------------
+   CHANGE 4 — Contact shadow vs cast shadow on hover.
+
+   Production grows one shadow uniformly darker on lift (0 -2px 10px / 18% ->
+   0 -10px 26px / 30%), which is what a drop-shadow does, not what height does.
+   Lift WEAKENS the tight contact term and INTRODUCES a broad faint one.
+
+   Every offset stays negative (upward). A downward offset puts a second light
+   source on the folder and makes the tab read as a different colour from its
+   own body.
+
+   Scoped to .folder-group: the case-page and travelling folders carry their
+   own shadow rules and are not part of this change.
+   ------------------------------------------------------------------------- */
+.proto-stage[data-variant='all'] .folder-group .folder-back,
+.proto-stage[data-variant='all'] .folder-group .folder-tab {
+  box-shadow:
+    0 -1px 2px rgb(0 0 0 / 30%),
+    0 -3px 12px rgb(0 0 0 / 12%);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .proto-stage[data-variant='all'] .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:hover) .folder-back,
+  .proto-stage[data-variant='all'] .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:focus-visible) .folder-back,
+  .proto-stage[data-variant='all'] .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:hover) .folder-tab,
+  .proto-stage[data-variant='all'] .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:focus-visible) .folder-tab {
+    box-shadow:
+      0 -1px 3px rgb(0 0 0 / 11%),
+      0 -16px 38px rgb(0 0 0 / 26%);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   CHANGE 6 — Interruptible exits.
+
+   Production drives both exits with `@keyframes ... both`. Removing the
+   driving attribute mid-flight drops the animation and the element teleports
+   back to centre. As transitions they reverse from wherever they actually are.
+
+   The delay lives ONLY on the active rule. That is the whole trick: going out
+   still waits --shut before it travels, but coming back starts immediately,
+   from the position it had when it was grabbed.
+
+   Uninterrupted behaviour is identical: same delay, same duration, same curve,
+   same endpoint.
+   ------------------------------------------------------------------------- */
+.proto-stage[data-variant='all'] .case-folder {
+  transform: translate3d(0, 0, 0);
+  transition: transform var(--shove) var(--ease-in-out-cubic);
+}
+
+/* production: animation: fileSlideOut var(--shove) var(--ease-in-out-cubic) var(--shut) both */
+.proto-stage[data-variant='all'] .case-page[data-swap='out']:not([data-leaving='true']) .case-folder {
+  animation: none;
+  transform: translate3d(calc(-100% - 50vw), 0, 0);
+  transition-delay: var(--shut);
+}
+
+/* production: animation: fileShoveOut var(--shove) var(--ease-in-out-cubic) var(--shut) both */
+.proto-stage[data-variant='all'] .case-page[data-leaving='true'] .case-folder {
+  animation: none;
+  transform: translate3d(calc(100% + 50vw), 0, 0);
+  transition-delay: var(--shut);
+}
+
+/* ---------------------------------------------------------------------------
+   CHANGE 5a — Reduced motion, BASELINE behaviour.
+
+   Transcribed from src/styles.css @media (prefers-reduced-motion: reduce),
+   re-hung on [data-force-reduced] so the harness can toggle it without OS
+   settings. The blanket `transition-duration: 1ms !important` on * is the
+   thing change 5 objects to: it kills link colour and shadow transitions that
+   are not vestibular at all.
+
+   Everything is scoped under .proto-stage, so the picker and the panel — which
+   live outside it — are never touched by the simulation. The picker is chrome,
+   not part of the design being judged.
+
+   The :not([data-variant='all']) IS change 5: the "all" entry simply never
+   receives this rule, rather than receiving it and trying to undo it.
+   ------------------------------------------------------------------------- */
+.proto-stage[data-force-reduced]:not([data-variant='all']) *,
+.proto-stage[data-force-reduced]:not([data-variant='all']) *::before,
+.proto-stage[data-force-reduced]:not([data-variant='all']) *::after {
+  animation-duration: 1ms !important;
+  animation-delay: 0ms !important;
+  scroll-behavior: auto !important;
+  transition-duration: 1ms !important;
+  transition-delay: 0ms !important;
+}
+
+.proto-stage[data-force-reduced] .reveal {
+  opacity: 1;
+  transform: none;
+}
+
+.proto-stage[data-force-reduced] .travelling-folder {
+  display: none;
+}
+
+.proto-stage[data-force-reduced] .case-page[data-leaving='true'],
+.proto-stage[data-force-reduced] .home-route[data-enter='arriving'] {
+  animation: none;
+  opacity: 1;
+  transform: none;
+}
+
+.proto-stage[data-force-reduced] .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:hover) .folder-cover,
+.proto-stage[data-force-reduced] .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:focus-visible) .folder-cover,
+.proto-stage[data-force-reduced] .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:hover),
+.proto-stage[data-force-reduced] .home-route:not([data-phase='exiting']) .folder-group:has(.folder-link:focus-visible) {
+  transform: none;
+}
+
+/* ---------------------------------------------------------------------------
+   CHANGE 5b — Reduced motion, gentler instead of absent.
+
+   Reduced motion means non-vestibular feedback, not no feedback. Two parts:
+
+   1. No blanket kill. The movement tokens collapse; the tokens that carry
+      colour, shadow and opacity keep a real clock, so hovering a folder still
+      answers — it just answers without moving.
+   2. The route change cross-fades over 160ms (see .proto-xfade below and the
+      crossFade path in motion.tsx) instead of hard-cutting the viewport.
+   ------------------------------------------------------------------------- */
+.proto-stage[data-variant='all'][data-force-reduced] {
+  /* Movement collapses. Rotation and travel are the vestibular part. */
+  --exit: 1ms;
+  --wind-up: 1ms;
+  --travel: 1ms;
+  --flip: 1ms;
+  --shut: 1ms;
+  --shove: 1ms;
+  --rise: 1ms;
+  --arrive: 1ms;
+  --flip-delay: 0ms;
+  --beat: 0ms;
+  --line-stagger: 0ms;
+  /* Kept. None of what these carry here is vestibular. */
+  --peel: 200ms;
+  --peel-shadow: 260ms;
+  --reveal: 200ms;
+}
+
+/* The lift and the peel are movement; the shadow under them is not. The
+   `transform: none` above (shared by both entries) already drops the travel —
+   what this entry adds is that the shadow still answers, on a real 260ms clock
+   instead of 1ms. That is "gentler, not absent". */
+
+/* The headline still arrives, it just arrives without travelling. caseFade is
+   production's own opacity-only keyframe. */
+.proto-stage[data-variant='all'][data-force-reduced] .case-page[data-open='landed'] .case-line {
+  animation: caseFade var(--reveal) ease-out both;
+  animation-delay: 0ms;
+}
+
+.proto-stage[data-variant='all'][data-force-reduced] .reveal {
+  opacity: 1;
+  transform: none;
+  animation: none;
+}
+
+/* ---------------------------------------------------------------------------
+   The 160ms cross-fade layer (change 5b).
+
+   The outgoing route is held on top for 160ms and dissolved. --proto-leave-y
+   gives it back the scroll it was at, the same trick production uses for
+   --leave-y, or the fade would show the top of a page you were not looking at.
+   ------------------------------------------------------------------------- */
+.proto-xfade {
+  position: fixed;
+  z-index: 900;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  animation: protoXfade 160ms linear both;
+}
+
+.proto-xfade > * {
+  margin-top: calc(var(--proto-leave-y, 0px) * -1);
+}
+
+@keyframes protoXfade {
+  to {
+    opacity: 0;
+  }
+}
+
+/* ===========================================================================
+   PICKER — copied verbatim from ~/.claude/skills/prototype/PICKER.md.
+   Not a design decision. Do not restyle with the project's tokens.
+   =========================================================================== */
+
+.proto-picker {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2147483647;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(10, 10, 10, 0.82);
+  -webkit-backdrop-filter: blur(12px) saturate(1.4);
+  backdrop-filter: blur(12px) saturate(1.4);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.08) inset,
+    0 8px 24px rgba(0, 0, 0, 0.24),
+    0 2px 6px rgba(0, 0, 0, 0.12);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 13px;
+  line-height: 1;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.proto-picker-highlight {
+  position: absolute;
+  top: 4px;
+  left: 0;
+  height: 28px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  will-change: transform;
+}
+
+/* The slide is enabled only after first paint (data-ready), so load doesn't animate. */
+.proto-picker[data-ready] .proto-picker-highlight {
+  transition:
+    transform 250ms cubic-bezier(0.23, 1, 0.32, 1),
+    width 250ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .proto-picker[data-ready] .proto-picker-highlight { transition: none; }
+}
+
+.proto-picker-item {
+  position: relative; /* sits above the highlight */
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.55);
+  font: inherit;
+  cursor: pointer;
+  transition: color 150ms ease-out;
+}
+
+.proto-picker-item:hover {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.proto-picker-item:active {
+  transform: scale(0.97);
+}
+
+.proto-picker-item:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.4);
+  outline-offset: 2px;
+}
+
+.proto-picker-item[data-active] {
+  color: #fff;
+}
+
+.proto-picker-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.proto-picker-replay {
+  padding: 0 10px;
+  font-size: 14px;
+}
+
+.proto-picker[data-position="top"] {
+  bottom: auto;
+  top: 24px;
+/* ===========================================================================
+   HARNESS CONTROLS — one quiet row, bottom-left.
+
+   Four of the six changes only exist during a case->case swap, a return to the
+   index, or an interrupted exit; without a way to fire those on demand the
+   picker cannot be judged. So the controls stay — but they stay quiet. No
+   headings, no legend, no explanation. Hidden entirely with H.
+
+   Deliberately not picker-shaped: the picker is the spec, this is not.
+   =========================================================================== */
+
+.proto-controls {
+  position: fixed;
+  z-index: 2147483646;
+  bottom: 26px;
+  left: 24px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  opacity: 0.4;
+  font-family: "IBM Plex Mono", Consolas, monospace;
+  font-size: 10px;
+  line-height: 1;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: opacity 200ms ease-out;
+}
+
+.proto-controls:hover,
+.proto-controls:focus-within {
+  opacity: 1;
+}
+
+.proto-controls button {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(10, 10, 10, 0.7);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  color: rgba(255, 255, 255, 0.72);
+  font: inherit;
+  cursor: pointer;
+  transition: color 150ms ease-out, background 150ms ease-out;
+}
+
+.proto-controls button:hover:not(:disabled) {
+  color: #fff;
+  background: rgba(30, 30, 30, 0.9);
+}
+
+.proto-controls button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.proto-controls button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.proto-controls button:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.4);
+  outline-offset: 2px;
+}
+
+.proto-controls label {
+  display: flex;
+  height: 24px;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(10, 10, 10, 0.7);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  color: rgba(255, 255, 255, 0.72);
+  cursor: pointer;
+}
+
+.proto-controls input {
+  width: 11px;
+  height: 11px;
+  margin: 0;
+  accent-color: #7a7a7a;
+  cursor: pointer;
+}
+
+@media (max-width: 1120px) {
+  .proto-controls {
+    bottom: 74px;
+  }
+}
